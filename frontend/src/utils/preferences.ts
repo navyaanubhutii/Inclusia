@@ -1,11 +1,12 @@
 import { ExperienceMode } from '@/types/accessibility';
 
-const MODE_STORAGE_KEY = 'shikshit_bharat_mode';
+const MODE_STORAGE_KEY = 'inclusia_mode';
+const LEGACY_STORAGE_KEY = 'shikshit_bharat_mode';
 
 export function getStoredMode(): ExperienceMode {
   if (typeof window === 'undefined') return 'unset';
   try {
-    const stored = localStorage.getItem(MODE_STORAGE_KEY);
+    const stored = localStorage.getItem(MODE_STORAGE_KEY) || localStorage.getItem(LEGACY_STORAGE_KEY);
     if (stored === 'blind' || stored === 'deaf') {
       return stored;
     }
@@ -20,6 +21,7 @@ export function setStoredMode(mode: ExperienceMode): void {
   try {
     if (mode === 'unset') {
       localStorage.removeItem(MODE_STORAGE_KEY);
+      localStorage.removeItem(LEGACY_STORAGE_KEY);
     } else {
       localStorage.setItem(MODE_STORAGE_KEY, mode);
     }

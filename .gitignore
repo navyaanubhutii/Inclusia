@@ -3,6 +3,7 @@ __pycache__/
 *.py[cod]
 *$py.class
 *.so
+.pytest_cache/
 
 # Distribution / packaging
 build/
@@ -46,3 +47,12 @@ ENV/
 # OS specific
 .DS_Store
 Thumbs.db
+
+# Node / Frontend
+node_modules/
+**/node_modules/
+frontend/dist/
+.vite/
+**/.vite/
+*.tsbuildinfo
+

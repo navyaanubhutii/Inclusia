@@ -4,7 +4,7 @@ from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
 class Settings(BaseSettings):
-    APP_NAME: str = Field(default="Shikshit Bharat API", description="Application Name")
+    APP_NAME: str = Field(default="Inclusia API", description="Application Name")
     APP_ENV: str = Field(default="development", description="Environment (development/production/test)")
     DEBUG: bool = Field(default=True, description="Debug mode")
     API_V1_PREFIX: str = Field(default="/api/v1", description="API v1 prefix")
@@ -14,12 +14,28 @@ class Settings(BaseSettings):
 
     # Database connection: defaults to local SQLite for development; set to PostgreSQL for production
     DATABASE_URL: str = Field(
-        default="sqlite:///./shikshit_bharat.db",
+        default="sqlite:///./inclusia.db",
         description="Database connection URL"
     )
 
+    # AI and external service credentials (all optional — features degrade gracefully)
+    GROQ_API_KEY: str = Field(default="", description="Groq API key for LLM and vision OCR")
+    GEMINI_API_KEY: str = Field(default="", description="Google Gemini API key (OCR fallback)")
+    SUPABASE_URL: str = Field(default="", description="Supabase project URL")
+    SUPABASE_ANON_KEY: str = Field(default="", description="Supabase anon/public key")
+    SUPABASE_SERVICE_KEY: str = Field(default="", description="Supabase service role key (backend-only, never exposed)")
+    TAVILY_API_KEY: str = Field(default="", description="Tavily search API key (backend-only, never exposed)")
+    N8N_WEBHOOK_URL: str = Field(default="", description="n8n webhook URL for parent notifications")
+    NOTIFY_EMAIL: str = Field(default="", description="Default recipient email for parent notifications")
+
     ALLOWED_ORIGINS: Union[str, List[str]] = Field(
-        default=["*"],
+        default=[
+            "http://localhost:5173",
+            "http://127.0.0.1:5173",
+            "http://localhost:3000",
+            "http://localhost:8000",
+            "*",
+        ],
         description="List of allowed CORS origins or comma-separated string"
     )
 

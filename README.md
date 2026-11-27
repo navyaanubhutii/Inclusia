@@ -1,6 +1,6 @@
  <div align="center">
 
-# Shikshit Bharat
+# Inclusia (formerly Shikshit Bharat)
 
 [![Typing SVG](https://readme-typing-svg.demolab.com?font=Atkinson+Hyperlegible+Next&weight=800&size=30&pause=1000&color=2563EB&center=true&vCenter=true&width=650&lines=Education+Without+Barriers;Empowering+Blind+Learners;Empowering+Deaf+Learners;Accessibility+by+Design)](https://git.io/typing-svg)
 
@@ -342,6 +342,6 @@ These are future directions, not claims that every feature is already implemente
 
 *Building more accessible digital learning experiences for India.*
 
-**Shikshit Bharat** · Inclusive Education · Accessibility by Design
+**Inclusia** · Inclusive Education Without Barriers · Accessibility by Design
 
 </div>
