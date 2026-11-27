@@ -56,3 +56,4 @@ frontend/dist/
 **/.vite/
 *.tsbuildinfo
 
+.neon

@@ -1,6 +1,7 @@
 from typing import List, Union
 from pydantic import Field, field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
+import re
 
 
 class Settings(BaseSettings):
@@ -17,6 +18,14 @@ class Settings(BaseSettings):
         default="sqlite:///./inclusia.db",
         description="Database connection URL"
     )
+
+    @field_validator("DATABASE_URL", mode="before")
+    @classmethod
+    def fix_postgres_scheme(cls, v: str) -> str:
+        """Neon and some providers emit 'postgres://' — SQLAlchemy requires 'postgresql://'."""
+        if isinstance(v, str) and v.startswith("postgres://"):
+            return re.sub(r"^postgres://", "postgresql://", v, count=1)
+        return v
 
     # AI and external service credentials (all optional — features degrade gracefully)
     GROQ_API_KEY: str = Field(default="", description="Groq API key for LLM and vision OCR")
@@ -49,7 +58,7 @@ class Settings(BaseSettings):
         return v
 
     model_config = SettingsConfigDict(
-        env_file=".env",
+        env_file=(".env", ".env.local"),  # .env.local (Neon output) overrides .env defaults
         env_file_encoding="utf-8",
         case_sensitive=True,
         extra="ignore"
