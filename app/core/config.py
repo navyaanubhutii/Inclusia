@@ -33,10 +33,19 @@ class Settings(BaseSettings):
     SUPABASE_URL: str = Field(default="", description="Supabase project URL")
     SUPABASE_ANON_KEY: str = Field(default="", description="Supabase anon/public key")
     SUPABASE_SERVICE_KEY: str = Field(default="", description="Supabase service role key (backend-only, never exposed)")
+    SUPABASE_JWT_SECRET: str = Field(default="", description="Supabase JWT secret for validating Supabase-issued tokens (optional)")
     TAVILY_API_KEY: str = Field(default="", description="Tavily search API key (backend-only, never exposed)")
     N8N_WEBHOOK_URL: str = Field(default="", description="n8n webhook URL for parent notifications")
     NOTIFY_EMAIL: str = Field(default="", description="Default recipient email for parent notifications")
-    TEACHER_SECRET_KEY: str = Field(default="", description="Secret token for teacher-only endpoints (X-Teacher-Token header)")
+
+    # JWT Authentication configuration
+    JWT_SECRET_KEY: str = Field(
+        default="inclusia-secret-jwt-key-for-signing-and-verifying-tokens",
+        description="Secret key for signing and verifying application JWT tokens"
+    )
+    JWT_ALGORITHM: str = Field(default="HS256", description="JWT signing algorithm")
+    ACCESS_TOKEN_EXPIRE_MINUTES: int = Field(default=60 * 24 * 7, description="Access token expiration in minutes (7 days)")
+    TEACHER_SECRET_KEY: str = Field(default="", description="Deprecated: secret token for teacher-only endpoints")
 
     ALLOWED_ORIGINS: Union[str, List[str]] = Field(
         default=[

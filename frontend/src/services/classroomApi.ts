@@ -1,17 +1,19 @@
 /**
- * Student-facing classroom API (no auth token required).
+ * Student-facing classroom API — authenticated using Bearer JWT tokens.
+ * Identity is derived server-side from the session token to prevent impersonation.
  */
+import { getAuthHeaders } from '@/services/authApi';
 
 const API_BASE = (import.meta.env.VITE_API_BASE_URL || 'http://localhost:8000/api/v1').replace(/\/+$/, '');
 
 async function req<T>(path: string, options?: RequestInit): Promise<T> {
   const res = await fetch(`${API_BASE}${path}`, {
     ...options,
-    headers: { 'Content-Type': 'application/json', ...(options?.headers ?? {}) },
+    headers: { ...getAuthHeaders(), ...(options?.headers ?? {}) },
   });
   if (!res.ok) {
-    const text = await res.text();
-    throw new Error(`${res.status}: ${text}`);
+    const errorData = await res.json().catch(() => ({ detail: res.statusText }));
+    throw new Error(errorData.detail || `${res.status}: Request failed`);
   }
   return res.json() as Promise<T>;
 }
@@ -72,7 +74,7 @@ export interface StudentSubmission {
 }
 
 export interface SubmitPayload {
-  student_id: string;
+  student_id?: string;
   student_name?: string;
   accessibility_mode?: string;
   content?: string;
@@ -93,6 +95,6 @@ export const classroomApi = {
     }),
   getMaterials: (classroomId: string) =>
     req<ClassroomMaterial[]>(`/classroom/${encodeURIComponent(classroomId)}/materials`),
-  getMySubmissions: (classroomId: string, studentId: string) =>
-    req<StudentSubmission[]>(`/classroom/${encodeURIComponent(classroomId)}/submissions?student_id=${encodeURIComponent(studentId)}`),
+  getMySubmissions: (classroomId: string) =>
+    req<StudentSubmission[]>(`/classroom/${encodeURIComponent(classroomId)}/submissions`),
 };

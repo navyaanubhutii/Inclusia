@@ -6,11 +6,13 @@ import re
 import logging
 from contextlib import asynccontextmanager
 from typing import Optional
-from fastapi import FastAPI, WebSocket, WebSocketDisconnect, UploadFile, File, HTTPException
+from fastapi import FastAPI, WebSocket, WebSocketDisconnect, UploadFile, File, HTTPException, Query
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 from app.core.config import settings
-from app.core.database import init_db
+from app.core.database import init_db, SessionLocal
+from app.core.security import decode_access_token
+from app.models.user import User, Classroom, ClassroomEnrollment
 from app.api.v1.api import api_router
 
 # ---------------------------------------------------------------------------
@@ -165,59 +167,152 @@ def get_config():
     })
 
 
+def authenticate_ws_user(token: Optional[str], db) -> Optional[User]:
+    """Helper to validate JWT token for WebSocket handshakes."""
+    if not token:
+        return None
+    payload = decode_access_token(token)
+    if not payload:
+        return None
+    sub = payload.get("sub")
+    if not sub:
+        return None
+    user = None
+    if isinstance(sub, int) or (isinstance(sub, str) and sub.isdigit()):
+        user = db.query(User).filter(User.id == int(sub), User.is_active == True).first()
+    if not user:
+        user = db.query(User).filter(User.email == str(sub), User.is_active == True).first()
+    return user
+
+
+ALLOWED_STUDENT_MESSAGE_TYPES = {"student_response", "question", "hand_raise", "chat"}
+
+
 # ---------------------------------------------------------------------------
-# WebSocket — real-time broadcast to blind/deaf student clients
+# WebSocket — authenticated real-time broadcast to students
 # ---------------------------------------------------------------------------
 @app.websocket("/ws/student/{mode}")
 async def websocket_endpoint(
     websocket: WebSocket,
     mode: str,
     classroom_id: str = "main_classroom",
+    token: Optional[str] = Query(None),
 ):
     """
-    WebSocket endpoint for real-time classroom broadcast.
-    mode: 'blind' | 'deaf' | 'universal'
-    Query param: classroom_id (default: 'main_classroom')
-    Message types: board_note, speech_input, broadcast, new_assignment, new_material, teacher_message
+    Authenticated WebSocket endpoint for students.
+    Validates token, verifies classroom enrollment, blocks teacher impersonation,
+    and enforces server-verified identity on all outbound broadcasts.
     """
+    with SessionLocal() as db:
+        user = authenticate_ws_user(token, db)
+        if not user:
+            await websocket.close(code=1008, reason="Authentication required")
+            return
+        if user.role not in ("student", "admin"):
+            await websocket.close(code=1008, reason="Student role required")
+            return
+        # Verify enrollment
+        enr = db.query(ClassroomEnrollment).filter(
+            ClassroomEnrollment.classroom_id == classroom_id,
+            ClassroomEnrollment.student_id == user.id,
+        ).first()
+        if not enr and user.role != "admin":
+            await websocket.close(code=1008, reason="Not enrolled in classroom")
+            return
+        user_email = user.email
+        user_name = user.name
+
     await manager.accept(websocket, classroom_id, mode)
     try:
         while True:
             data = await websocket.receive_text()
             try:
                 msg = json.loads(data)
+                msg_type = msg.get("type", "student_response")
+
+                # Strictly restrict which message types students can send
+                if msg_type not in ALLOWED_STUDENT_MESSAGE_TYPES:
+                    await websocket.send_text(json.dumps({
+                        "type": "error",
+                        "message": f"Unauthorized message type: '{msg_type}'. Students can only send {sorted(ALLOWED_STUDENT_MESSAGE_TYPES)}.",
+                    }))
+                    continue
+
+                # Server-enforced identity guarantees
                 msg["sender_mode"] = mode
+                msg["sender_id"] = user_email
+                msg["sender_name"] = user_name
                 msg["classroom_id"] = classroom_id
                 await manager.broadcast_to_classroom(classroom_id, msg)
             except json.JSONDecodeError:
                 await manager.broadcast_to_classroom(
                     classroom_id,
-                    {"type": "broadcast", "text": data, "sender_mode": mode, "classroom_id": classroom_id},
+                    {
+                        "type": "student_response",
+                        "text": data,
+                        "sender_mode": mode,
+                        "sender_id": user_email,
+                        "sender_name": user_name,
+                        "classroom_id": classroom_id,
+                    },
                 )
     except WebSocketDisconnect:
         manager.disconnect(websocket, classroom_id, mode)
 
 
+# ---------------------------------------------------------------------------
+# WebSocket — authenticated teacher broadcast
+# ---------------------------------------------------------------------------
 @app.websocket("/ws/teacher/{classroom_id}")
-async def teacher_websocket_endpoint(websocket: WebSocket, classroom_id: str):
+async def teacher_websocket_endpoint(
+    websocket: WebSocket,
+    classroom_id: str,
+    token: Optional[str] = Query(None),
+):
     """
-    Teacher WebSocket — connects as 'teacher' mode; can broadcast to all students.
-    Messages sent here are delivered to all student modes in the same classroom.
+    Authenticated Teacher WebSocket.
+    Requires validated teacher token and verified classroom assignment.
     """
+    with SessionLocal() as db:
+        user = authenticate_ws_user(token, db)
+        if not user:
+            await websocket.close(code=1008, reason="Authentication required")
+            return
+        if user.role not in ("teacher", "admin"):
+            await websocket.close(code=1008, reason="Teacher role required")
+            return
+        # Verify teacher owns this classroom
+        cls = db.query(Classroom).filter(Classroom.id == classroom_id).first()
+        if not cls or (cls.teacher_id != user.id and user.role != "admin"):
+            await websocket.close(code=1008, reason="Not authorized for classroom")
+            return
+        user_email = user.email
+        user_name = user.name
+
     await manager.accept(websocket, classroom_id, "teacher")
     try:
         while True:
             data = await websocket.receive_text()
             try:
                 msg = json.loads(data)
+                # Enforce verified sender identity
                 msg["sender_mode"] = "teacher"
+                msg["sender_id"] = user_email
+                msg["sender_name"] = user_name
                 msg["classroom_id"] = classroom_id
-                # Broadcast to students (all modes except teacher)
+                # Broadcast to students
                 await manager.broadcast_to_classroom(classroom_id, msg, exclude_modes=["teacher"])
             except json.JSONDecodeError:
                 await manager.broadcast_to_classroom(
                     classroom_id,
-                    {"type": "teacher_message", "text": data, "classroom_id": classroom_id},
+                    {
+                        "type": "teacher_message",
+                        "text": data,
+                        "sender_mode": "teacher",
+                        "sender_id": user_email,
+                        "sender_name": user_name,
+                        "classroom_id": classroom_id,
+                    },
                     exclude_modes=["teacher"],
                 )
     except WebSocketDisconnect:

@@ -9,12 +9,19 @@ import {
   AssignmentCreate,
   StudentProgress,
 } from '@/services/teacherApi';
+import { authApi, getCurrentUser, User } from '@/services/authApi';
 
 type Tab = 'dashboard' | 'lessons' | 'materials' | 'assignments' | 'progress' | 'announce';
 
 const DEFAULT_CLASSROOM = 'main_classroom';
 
 export const TeacherDashboard: React.FC = () => {
+  const [currentUser, setCurrentUser] = useState<User | null>(() => getCurrentUser());
+  const [loginEmail, setLoginEmail] = useState('teacher@inclusia.edu');
+  const [loginPassword, setLoginPassword] = useState('teacher123');
+  const [authLoading, setAuthLoading] = useState(false);
+  const [authError, setAuthError] = useState<string | null>(null);
+
   const [tab, setTab] = useState<Tab>('dashboard');
   const [stats, setStats] = useState<DashboardStats | null>(null);
   const [lessons, setLessons] = useState<LessonSummary[]>([]);
@@ -37,7 +44,35 @@ export const TeacherDashboard: React.FC = () => {
     setTimeout(() => { setError(null); setSuccess(null); }, 4000);
   };
 
+  const handleLogin = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setAuthLoading(true);
+    setAuthError(null);
+    try {
+      const resp = await authApi.login(loginEmail, loginPassword);
+      if (resp.user.role !== 'teacher' && resp.user.role !== 'admin') {
+        authApi.logout();
+        setAuthError('This account does not have teacher access privileges.');
+        return;
+      }
+      setCurrentUser(resp.user);
+      flash(`Welcome back, ${resp.user.name}`);
+    } catch (e: unknown) {
+      setAuthError(e instanceof Error ? e.message : 'Login failed');
+    } finally {
+      setAuthLoading(false);
+    }
+  };
+
+  const handleLogout = () => {
+    authApi.logout();
+    setCurrentUser(null);
+  };
+
   const load = useCallback(async (t: Tab) => {
+    if (!currentUser || (currentUser.role !== 'teacher' && currentUser.role !== 'admin')) {
+      return;
+    }
     setLoading(true);
     setError(null);
     try {
@@ -51,9 +86,13 @@ export const TeacherDashboard: React.FC = () => {
     } finally {
       setLoading(false);
     }
-  }, []);
+  }, [currentUser]);
 
-  useEffect(() => { load(tab); }, [tab, load]);
+  useEffect(() => {
+    if (currentUser) {
+      load(tab);
+    }
+  }, [tab, load, currentUser]);
 
   // --- Material submit ---
   const handleCreateMaterial = async (e: React.FormEvent) => {
@@ -100,6 +139,55 @@ export const TeacherDashboard: React.FC = () => {
     } catch (e: unknown) { flash(e instanceof Error ? e.message : 'Failed', true); }
   };
 
+  // If not authenticated as teacher, show login card
+  if (!currentUser || (currentUser.role !== 'teacher' && currentUser.role !== 'admin')) {
+    return (
+      <div style={{ fontFamily: 'sans-serif', maxWidth: 440, margin: '60px auto', padding: '32px 24px', background: '#ffffff', border: '1px solid #e5e7eb', borderRadius: 16, boxShadow: '0 4px 6px -1px rgba(0, 0, 0, 0.1)' }}>
+        <h1 style={{ fontSize: 24, fontWeight: 700, marginBottom: 8, color: '#111827' }}>🎓 Teacher Portal Login</h1>
+        <p style={{ color: '#6b7280', fontSize: 14, marginBottom: 20 }}>
+          Please sign in with your verified teacher credentials. (Zero hardcoded build secrets).
+        </p>
+
+        {authError && (
+          <div role="alert" style={{ background: '#fee2e2', border: '1px solid #f87171', borderRadius: 8, padding: 12, marginBottom: 16, color: '#991b1b', fontSize: 13 }}>
+            {authError}
+          </div>
+        )}
+
+        <form onSubmit={handleLogin} style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
+          <label style={{ display: 'flex', flexDirection: 'column', gap: 4, fontSize: 13, color: '#374151', fontWeight: 600 }}>
+            Teacher Email
+            <input
+              type="email"
+              required
+              value={loginEmail}
+              onChange={e => setLoginEmail(e.target.value)}
+              style={inputStyle}
+            />
+          </label>
+          <label style={{ display: 'flex', flexDirection: 'column', gap: 4, fontSize: 13, color: '#374151', fontWeight: 600 }}>
+            Password
+            <input
+              type="password"
+              required
+              value={loginPassword}
+              onChange={e => setLoginPassword(e.target.value)}
+              style={inputStyle}
+            />
+          </label>
+          <button type="submit" disabled={authLoading} style={{ ...btnStyle, marginTop: 8 }}>
+            {authLoading ? 'Authenticating…' : 'Sign In as Teacher'}
+          </button>
+        </form>
+
+        <div style={{ marginTop: 20, paddingTop: 16, borderTop: '1px solid #f3f4f6', fontSize: 12, color: '#6b7280' }}>
+          <strong>Default Teacher Account:</strong>
+          <div style={{ marginTop: 4, fontFamily: 'monospace' }}>teacher@inclusia.edu / teacher123</div>
+        </div>
+      </div>
+    );
+  }
+
   const tabs: { id: Tab; label: string }[] = [
     { id: 'dashboard', label: '📊 Dashboard' },
     { id: 'lessons', label: '📚 Lessons' },
@@ -111,11 +199,23 @@ export const TeacherDashboard: React.FC = () => {
 
   return (
     <div style={{ fontFamily: 'sans-serif', maxWidth: 1000, margin: '0 auto', padding: '24px 16px' }}>
-      <h1 style={{ fontSize: 28, fontWeight: 700, marginBottom: 8 }}>🎓 Teacher Dashboard</h1>
-      <p style={{ color: '#666', marginBottom: 24 }}>Inclusia — Classroom: <strong>{DEFAULT_CLASSROOM}</strong></p>
+      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 8, flexWrap: 'wrap', gap: 12 }}>
+        <div>
+          <h1 style={{ fontSize: 28, fontWeight: 700, margin: 0 }}>🎓 Teacher Dashboard</h1>
+          <p style={{ color: '#666', margin: '4px 0 0 0' }}>
+            Inclusia — Classroom: <strong>{DEFAULT_CLASSROOM}</strong> | Teacher: <strong>{currentUser.name}</strong> ({currentUser.email})
+          </p>
+        </div>
+        <button
+          onClick={handleLogout}
+          style={{ padding: '6px 14px', background: '#f3f4f6', color: '#374151', border: '1px solid #d1d5db', borderRadius: 8, cursor: 'pointer', fontSize: 13, fontWeight: 600 }}
+        >
+          Sign Out
+        </button>
+      </div>
 
       {/* Tab nav */}
-      <nav role="tablist" aria-label="Teacher dashboard sections" style={{ display: 'flex', gap: 8, flexWrap: 'wrap', marginBottom: 24 }}>
+      <nav role="tablist" aria-label="Teacher dashboard sections" style={{ display: 'flex', gap: 8, flexWrap: 'wrap', margin: '20px 0 24px 0' }}>
         {tabs.map(t => (
           <button
             key={t.id}

@@ -41,3 +41,66 @@ def init_db() -> None:
             )
     except Exception as e:
         print(f"Database migration note (safe): {e}")
+
+    # Seed baseline default accounts and classroom if not already present
+    try:
+        from app.models.user import User, Classroom, ClassroomEnrollment
+        from app.core.security import get_password_hash
+        with SessionLocal() as db:
+            # Seed default teacher if not exists
+            teacher = db.query(User).filter(User.email == "teacher@inclusia.edu").first()
+            if not teacher:
+                teacher = User(
+                    email="teacher@inclusia.edu",
+                    hashed_password=get_password_hash("teacher123"),
+                    name="Teacher Sharma",
+                    role="teacher",
+                    accessibility_mode="universal",
+                )
+                db.add(teacher)
+                db.flush()
+
+            # Seed main classroom if not exists
+            classroom = db.query(Classroom).filter(Classroom.id == "main_classroom").first()
+            if not classroom:
+                classroom = Classroom(
+                    id="main_classroom",
+                    name="Main Inclusive Classroom",
+                    teacher_id=teacher.id,
+                )
+                db.add(classroom)
+                db.flush()
+
+            # Seed default blind student if not exists
+            blind_student = db.query(User).filter(User.email == "blind_student@inclusia.edu").first()
+            if not blind_student:
+                blind_student = User(
+                    email="blind_student@inclusia.edu",
+                    hashed_password=get_password_hash("student123"),
+                    name="Aarav (Blind Track)",
+                    role="student",
+                    accessibility_mode="blind",
+                )
+                db.add(blind_student)
+                db.flush()
+                # Enroll in main_classroom
+                db.add(ClassroomEnrollment(classroom_id=classroom.id, student_id=blind_student.id))
+
+            # Seed default deaf student if not exists
+            deaf_student = db.query(User).filter(User.email == "deaf_student@inclusia.edu").first()
+            if not deaf_student:
+                deaf_student = User(
+                    email="deaf_student@inclusia.edu",
+                    hashed_password=get_password_hash("student123"),
+                    name="Priya (Deaf Track)",
+                    role="student",
+                    accessibility_mode="deaf",
+                )
+                db.add(deaf_student)
+                db.flush()
+                # Enroll in main_classroom
+                db.add(ClassroomEnrollment(classroom_id=classroom.id, student_id=deaf_student.id))
+
+            db.commit()
+    except Exception as e:
+        print(f"Initial seed notice (safe): {e}")

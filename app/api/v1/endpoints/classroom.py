@@ -1,9 +1,13 @@
-"""Student classroom feed endpoints — no auth required (student-facing)."""
+"""
+Student classroom feed endpoints — authenticated via Bearer JWT with strict classroom authorization.
+Prevents identity spoofing by deriving student identity directly from the validated session.
+"""
 from typing import List, Optional
-from fastapi import APIRouter, Depends, HTTPException, Query
+from fastapi import APIRouter, Depends, HTTPException, Query, status
 from sqlalchemy.orm import Session
 
-from app.api.deps import get_db
+from app.api.deps import get_db, get_current_user, require_student, verify_classroom_membership
+from app.models.user import User
 from app.models.announcement import ClassroomAnnouncement
 from app.models.assignment import Assignment, AssignmentSubmission
 from app.models.material import TeacherMaterial
@@ -20,7 +24,11 @@ router = APIRouter()
 def get_classroom_feed(
     classroom_id: str,
     db: Session = Depends(get_db),
+    user: User = Depends(get_current_user),
 ):
+    """Fetch combined announcements and assignments for an authorized classroom."""
+    verify_classroom_membership(user, classroom_id, db)
+
     announcements = (
         db.query(ClassroomAnnouncement)
         .filter(ClassroomAnnouncement.classroom_id == classroom_id)
@@ -72,7 +80,10 @@ def get_classroom_feed(
 def list_assignments_for_classroom(
     classroom_id: str,
     db: Session = Depends(get_db),
+    user: User = Depends(get_current_user),
 ):
+    """List assignments for a classroom the user belongs to."""
+    verify_classroom_membership(user, classroom_id, db)
     return (
         db.query(Assignment)
         .filter(Assignment.classroom_id == classroom_id)
@@ -86,7 +97,10 @@ def get_assignment_for_student(
     classroom_id: str,
     assignment_id: int,
     db: Session = Depends(get_db),
+    user: User = Depends(get_current_user),
 ):
+    """Get single assignment details within authorized classroom."""
+    verify_classroom_membership(user, classroom_id, db)
     assignment = db.query(Assignment).filter(
         Assignment.id == assignment_id,
         Assignment.classroom_id == classroom_id,
@@ -102,21 +116,27 @@ def submit_assignment(
     assignment_id: int,
     body: SubmissionCreate,
     db: Session = Depends(get_db),
+    student: User = Depends(require_student),
 ):
-    # Validate assignment belongs to this classroom
+    """
+    Submit work for an assignment.
+    Derives student identity securely from the authenticated token to prevent impersonation.
+    """
+    verify_classroom_membership(student, classroom_id, db)
+
     assignment = db.query(Assignment).filter(
         Assignment.id == assignment_id,
         Assignment.classroom_id == classroom_id,
     ).first()
     if not assignment:
-        raise HTTPException(status_code=404, detail="Assignment not found.")
-    if not body.student_id.strip():
-        raise HTTPException(status_code=422, detail="student_id is required.")
+        raise HTTPException(status_code=404, detail="Assignment not found in this classroom.")
+
+    # Secure identity derivation: always use authenticated student's identity
     submission = AssignmentSubmission(
         assignment_id=assignment_id,
-        student_id=body.student_id.strip(),
-        student_name=body.student_name,
-        accessibility_mode=body.accessibility_mode,
+        student_id=student.email,  # Verified server-side identity
+        student_name=student.name,  # Verified server-side name
+        accessibility_mode=body.accessibility_mode or student.accessibility_mode,
         content=body.content,
         attachment_url=body.attachment_url,
         status="submitted",
@@ -134,7 +154,10 @@ def submit_assignment(
 def list_materials_for_classroom(
     classroom_id: str,
     db: Session = Depends(get_db),
+    user: User = Depends(get_current_user),
 ):
+    """List shared lecture materials within authorized classroom."""
+    verify_classroom_membership(user, classroom_id, db)
     return (
         db.query(TeacherMaterial)
         .filter(TeacherMaterial.classroom_id == classroom_id)
@@ -144,25 +167,39 @@ def list_materials_for_classroom(
 
 
 # ---------------------------------------------------------------------------
-# Student's own submissions
+# Student submissions (strictly isolated)
 # ---------------------------------------------------------------------------
 @router.get("/{classroom_id}/submissions", response_model=List[SubmissionOut])
 def get_student_submissions(
     classroom_id: str,
-    student_id: str = Query(..., description="Student identifier"),
+    student_id: Optional[str] = Query(None, description="Filter for teachers/admins"),
     db: Session = Depends(get_db),
+    user: User = Depends(get_current_user),
 ):
+    """
+    Retrieve submissions:
+    - Students: Strictly restricted to their own verified submissions.
+    - Teachers: Can view submissions across their authorized classroom.
+    """
+    verify_classroom_membership(user, classroom_id, db)
+
     assignment_ids = [
         a.id for a in db.query(Assignment.id).filter(Assignment.classroom_id == classroom_id).all()
     ]
     if not assignment_ids:
         return []
-    return (
-        db.query(AssignmentSubmission)
-        .filter(
-            AssignmentSubmission.assignment_id.in_(assignment_ids),
-            AssignmentSubmission.student_id == student_id,
-        )
-        .order_by(AssignmentSubmission.submitted_at.desc())
-        .all()
+
+    query = db.query(AssignmentSubmission).filter(
+        AssignmentSubmission.assignment_id.in_(assignment_ids)
     )
+
+    if user.role == "student":
+        # Force filter to authenticated student's identity only (ignoring query param)
+        query = query.filter(
+            (AssignmentSubmission.student_id == user.email) |
+            (AssignmentSubmission.student_id == str(user.id))
+        )
+    elif student_id:
+        query = query.filter(AssignmentSubmission.student_id == student_id)
+
+    return query.order_by(AssignmentSubmission.submitted_at.desc()).all()

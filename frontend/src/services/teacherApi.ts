@@ -1,26 +1,22 @@
 /**
- * Teacher API service — all requests include X-Teacher-Token header.
- * Token is loaded from VITE_TEACHER_TOKEN env var (set on Vercel, never commit in code).
+ * Teacher API service — authenticates using Bearer JWT tokens from user session.
+ * Zero hardcoded tokens or VITE build secrets.
  */
+import { getAuthHeaders } from '@/services/authApi';
 
 const API_BASE = (import.meta.env.VITE_API_BASE_URL || 'http://localhost:8000/api/v1').replace(/\/+$/, '');
-const TEACHER_TOKEN = import.meta.env.VITE_TEACHER_TOKEN || '';
-
-function teacherHeaders(): HeadersInit {
-  return {
-    'Content-Type': 'application/json',
-    'X-Teacher-Token': TEACHER_TOKEN,
-  };
-}
 
 async function tReq<T>(path: string, options?: RequestInit): Promise<T> {
   const res = await fetch(`${API_BASE}${path}`, {
     ...options,
-    headers: { ...teacherHeaders(), ...(options?.headers ?? {}) },
+    headers: { ...getAuthHeaders(), ...(options?.headers ?? {}) },
   });
   if (!res.ok) {
-    const text = await res.text();
-    throw new Error(`${res.status}: ${text}`);
+    const errorData = await res.json().catch(() => ({ detail: res.statusText }));
+    throw new Error(errorData.detail || `${res.status}: Request failed`);
+  }
+  if (res.status === 204) {
+    return undefined as unknown as T;
   }
   return res.json() as Promise<T>;
 }

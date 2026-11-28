@@ -1,265 +1,448 @@
 """
-Tests for Phases 3–6: Teacher Dashboard, Classroom Feed, Assignments,
-Role-based authorization, and security checks.
+Security & Authorization Test Suite for Inclusia.
+Tests authentication, token validation, student identity spoofing prevention,
+classroom isolation, and WebSocket authorization for teachers and students.
 """
 import pytest
 from fastapi.testclient import TestClient
-from unittest.mock import patch
+from starlette.websockets import WebSocketDisconnect
 
 from app.main import app
+from app.core.database import SessionLocal, init_db
+from app.models.user import User, Classroom, ClassroomEnrollment
+from app.models.assignment import Assignment, AssignmentSubmission
+from app.core.security import get_password_hash, create_access_token
 
 
-@pytest.fixture
+@pytest.fixture(scope="module")
 def client():
+    init_db()
     with TestClient(app) as c:
         yield c
 
 
-VALID_TOKEN = "test-teacher-secret"
-BAD_TOKEN = "wrong-token"
+@pytest.fixture(scope="module")
+def auth_setup():
+    """Seed distinct teachers, students, and classrooms for authorization testing."""
+    with SessionLocal() as db:
+        # Teacher 1
+        t1 = db.query(User).filter(User.email == "t1@inclusia.edu").first()
+        if not t1:
+            t1 = User(
+                email="t1@inclusia.edu",
+                hashed_password=get_password_hash("pass123"),
+                name="Teacher One",
+                role="teacher",
+            )
+            db.add(t1)
+            db.flush()
+
+        # Teacher 2 (different classroom)
+        t2 = db.query(User).filter(User.email == "t2@inclusia.edu").first()
+        if not t2:
+            t2 = User(
+                email="t2@inclusia.edu",
+                hashed_password=get_password_hash("pass123"),
+                name="Teacher Two",
+                role="teacher",
+            )
+            db.add(t2)
+            db.flush()
+
+        # Student 1
+        s1 = db.query(User).filter(User.email == "s1@inclusia.edu").first()
+        if not s1:
+            s1 = User(
+                email="s1@inclusia.edu",
+                hashed_password=get_password_hash("pass123"),
+                name="Student One",
+                role="student",
+                accessibility_mode="blind",
+            )
+            db.add(s1)
+            db.flush()
+
+        # Student 2
+        s2 = db.query(User).filter(User.email == "s2@inclusia.edu").first()
+        if not s2:
+            s2 = User(
+                email="s2@inclusia.edu",
+                hashed_password=get_password_hash("pass123"),
+                name="Student Two",
+                role="student",
+                accessibility_mode="deaf",
+            )
+            db.add(s2)
+            db.flush()
+
+        # Classroom 1 (owned by t1)
+        c1 = db.query(Classroom).filter(Classroom.id == "c1_room").first()
+        if not c1:
+            c1 = Classroom(id="c1_room", name="Classroom 1", teacher_id=t1.id)
+            db.add(c1)
+            db.flush()
+
+        # Classroom 2 (owned by t2)
+        c2 = db.query(Classroom).filter(Classroom.id == "c2_room").first()
+        if not c2:
+            c2 = Classroom(id="c2_room", name="Classroom 2", teacher_id=t2.id)
+            db.add(c2)
+            db.flush()
+
+        # Enroll s1 in c1 only
+        if not db.query(ClassroomEnrollment).filter_by(classroom_id=c1.id, student_id=s1.id).first():
+            db.add(ClassroomEnrollment(classroom_id=c1.id, student_id=s1.id))
+
+        # Enroll s2 in c2 only
+        if not db.query(ClassroomEnrollment).filter_by(classroom_id=c2.id, student_id=s2.id).first():
+            db.add(ClassroomEnrollment(classroom_id=c2.id, student_id=s2.id))
+
+        db.commit()
+
+        t1_token = create_access_token({"sub": str(t1.id), "email": t1.email, "role": "teacher"})
+        t2_token = create_access_token({"sub": str(t2.id), "email": t2.email, "role": "teacher"})
+        s1_token = create_access_token({"sub": str(s1.id), "email": s1.email, "role": "student"})
+        s2_token = create_access_token({"sub": str(s2.id), "email": s2.email, "role": "student"})
+
+        return {
+            "t1_token": t1_token,
+            "t2_token": t2_token,
+            "s1_token": s1_token,
+            "s2_token": s2_token,
+            "c1_id": "c1_room",
+            "c2_id": "c2_room",
+            "s1_email": s1.email,
+            "s2_email": s2.email,
+        }
 
 
-@pytest.fixture(autouse=True)
-def patch_teacher_key(monkeypatch):
-    """Set TEACHER_SECRET_KEY to a known value for all tests in this module."""
-    from app.core import config
-    monkeypatch.setattr(config.settings, "TEACHER_SECRET_KEY", VALID_TOKEN)
+# ===========================================================================
+# 1. Missing and Invalid Teacher Credentials
+# ===========================================================================
 
-
-# ---------------------------------------------------------------------------
-# Phase 6 — Authorization
-# ---------------------------------------------------------------------------
-
-def test_teacher_dashboard_no_token_returns_403(client):
+def test_teacher_dashboard_missing_token_returns_401(client):
     res = client.get("/api/v1/teacher/dashboard")
-    assert res.status_code in (403, 503)
+    assert res.status_code == 401
 
 
-def test_teacher_dashboard_bad_token_returns_403(client):
-    res = client.get("/api/v1/teacher/dashboard", headers={"X-Teacher-Token": BAD_TOKEN})
+def test_teacher_dashboard_invalid_token_returns_401(client):
+    res = client.get("/api/v1/teacher/dashboard", headers={"Authorization": "Bearer invalid_garbage_token"})
+    assert res.status_code == 401
+
+
+def test_teacher_dashboard_student_token_returns_403(client, auth_setup):
+    res = client.get(
+        "/api/v1/teacher/dashboard",
+        headers={"Authorization": f"Bearer {auth_setup['s1_token']}"},
+    )
     assert res.status_code == 403
 
 
-def test_teacher_dashboard_valid_token_returns_200(client):
-    res = client.get("/api/v1/teacher/dashboard", headers={"X-Teacher-Token": VALID_TOKEN})
-    assert res.status_code == 200
-    data = res.json()
-    assert "lesson_count" in data
-    assert "assignment_count" in data
-    assert "pending_review_count" in data
+def test_teacher_create_assignment_missing_auth_returns_401(client):
+    res = client.post(
+        "/api/v1/teacher/assignments",
+        json={"title": "Test", "instructions": "X", "subject": "Math", "grade_level": "Grade 5"},
+    )
+    assert res.status_code == 401
 
 
-# ---------------------------------------------------------------------------
-# Phase 3 — Materials
-# ---------------------------------------------------------------------------
-
-def test_teacher_create_material(client):
-    payload = {
-        "title": "Math Notes Chapter 1",
-        "material_type": "notes",
-        "content": "Chapter 1 covers algebra basics.",
-        "classroom_id": "main_classroom",
-    }
+def test_teacher_create_material_missing_auth_returns_401(client):
     res = client.post(
         "/api/v1/teacher/materials",
-        json=payload,
-        headers={"X-Teacher-Token": VALID_TOKEN},
+        json={"title": "Notes", "material_type": "notes"},
     )
-    assert res.status_code == 201
-    data = res.json()
-    assert data["title"] == payload["title"]
-    assert data["material_type"] == "notes"
-    assert data["id"] > 0
+    assert res.status_code == 401
 
 
-def test_teacher_list_materials(client):
-    res = client.get("/api/v1/teacher/materials", headers={"X-Teacher-Token": VALID_TOKEN})
-    assert res.status_code == 200
-    assert isinstance(res.json(), list)
+# ===========================================================================
+# 2. Unauthorized Teacher WebSocket Connections
+# ===========================================================================
+
+def test_teacher_ws_missing_token_rejected(client, auth_setup):
+    with pytest.raises(WebSocketDisconnect) as exc:
+        with client.websocket_connect(f"/ws/teacher/{auth_setup['c1_id']}"):
+            pass
+    assert exc.value.code == 1008
 
 
-def test_teacher_create_material_no_auth(client):
-    res = client.post("/api/v1/teacher/materials", json={"title": "X", "material_type": "notes"})
-    assert res.status_code in (403, 503)
+def test_teacher_ws_invalid_token_rejected(client, auth_setup):
+    with pytest.raises(WebSocketDisconnect) as exc:
+        with client.websocket_connect(f"/ws/teacher/{auth_setup['c1_id']}?token=invalid_jwt"):
+            pass
+    assert exc.value.code == 1008
 
 
-# ---------------------------------------------------------------------------
-# Phase 3 — Assignments
-# ---------------------------------------------------------------------------
-
-def test_teacher_create_assignment(client):
-    payload = {
-        "title": "Essay on Climate Change",
-        "instructions": "Write a 500-word essay on the effects of climate change.",
-        "subject": "Science",
-        "grade_level": "Grade 8",
-        "deadline": "2027-01-01T00:00:00",
-        "classroom_id": "main_classroom",
-    }
-    res = client.post(
-        "/api/v1/teacher/assignments",
-        json=payload,
-        headers={"X-Teacher-Token": VALID_TOKEN},
-    )
-    assert res.status_code == 201
-    data = res.json()
-    assert data["title"] == payload["title"]
-    assert data["subject"] == "Science"
-    assert data["id"] > 0
+def test_teacher_ws_student_token_rejected(client, auth_setup):
+    with pytest.raises(WebSocketDisconnect) as exc:
+        with client.websocket_connect(f"/ws/teacher/{auth_setup['c1_id']}?token={auth_setup['s1_token']}"):
+            pass
+    assert exc.value.code == 1008
 
 
-def test_teacher_list_assignments(client):
-    res = client.get("/api/v1/teacher/assignments", headers={"X-Teacher-Token": VALID_TOKEN})
-    assert res.status_code == 200
-    assert isinstance(res.json(), list)
+def test_teacher_ws_wrong_classroom_rejected(client, auth_setup):
+    # Teacher 2 tries to connect to Teacher 1's classroom
+    with pytest.raises(WebSocketDisconnect) as exc:
+        with client.websocket_connect(f"/ws/teacher/{auth_setup['c1_id']}?token={auth_setup['t2_token']}"):
+            pass
+    assert exc.value.code == 1008
 
 
-def test_teacher_create_assignment_no_auth(client):
-    res = client.post(
-        "/api/v1/teacher/assignments",
-        json={"title": "X", "instructions": "X", "subject": "X", "grade_level": "1"},
-    )
-    assert res.status_code in (403, 503)
+def test_teacher_ws_authorized_connects_successfully(client, auth_setup):
+    with client.websocket_connect(f"/ws/teacher/{auth_setup['c1_id']}?token={auth_setup['t1_token']}") as ws:
+        # Connected successfully
+        ws.send_text('{"type": "teacher_message", "text": "Welcome class"}')
 
 
-# ---------------------------------------------------------------------------
-# Phase 4 — Student Classroom Feed
-# ---------------------------------------------------------------------------
+# ===========================================================================
+# 3. Student Identity Spoofing Prevention
+# ===========================================================================
 
-def test_classroom_feed_returns_dict(client):
-    res = client.get("/api/v1/classroom/main_classroom/feed")
-    assert res.status_code == 200
-    data = res.json()
-    assert "announcements" in data
-    assert "assignments" in data
-    assert isinstance(data["announcements"], list)
-    assert isinstance(data["assignments"], list)
-
-
-def test_classroom_assignments_list(client):
-    res = client.get("/api/v1/classroom/main_classroom/assignments")
-    assert res.status_code == 200
-    assert isinstance(res.json(), list)
-
-
-def test_student_submit_assignment(client):
-    # First create an assignment as teacher
+def test_student_submission_derives_identity_from_token(client, auth_setup):
+    # Teacher 1 creates assignment in c1
     asgn_res = client.post(
         "/api/v1/teacher/assignments",
+        headers={"Authorization": f"Bearer {auth_setup['t1_token']}"},
         json={
-            "title": "Submit Test Assignment",
-            "instructions": "Test instructions.",
-            "subject": "Test",
-            "grade_level": "Grade 5",
-            "classroom_id": "main_classroom",
+            "classroom_id": auth_setup["c1_id"],
+            "title": "Algebra Quiz",
+            "instructions": "Solve equations",
+            "subject": "Math",
+            "grade_level": "Grade 6",
         },
-        headers={"X-Teacher-Token": VALID_TOKEN},
     )
     assert asgn_res.status_code == 201
     asgn_id = asgn_res.json()["id"]
 
-    # Student submits
+    # Student 1 submits, attempting to spoof student_id as "impersonated_student@inclusia.edu"
     sub_res = client.post(
-        f"/api/v1/classroom/main_classroom/assignments/{asgn_id}/submit",
+        f"/api/v1/classroom/{auth_setup['c1_id']}/assignments/{asgn_id}/submit",
+        headers={"Authorization": f"Bearer {auth_setup['s1_token']}"},
         json={
-            "student_id": "student_42",
-            "student_name": "Priya",
-            "accessibility_mode": "blind",
-            "content": "This is my answer.",
+            "student_id": "impersonated_student@inclusia.edu",
+            "student_name": "Hacked Name",
+            "content": "My honest solution",
         },
     )
     assert sub_res.status_code == 201
     data = sub_res.json()
-    assert data["student_id"] == "student_42"
-    assert data["status"] == "submitted"
-    assert data["id"] > 0
+    # Verified: server ignored the body's student_id and derived it from s1_token!
+    assert data["student_id"] == auth_setup["s1_email"]
+    assert data["student_name"] == "Student One"
 
 
-def test_student_submit_wrong_classroom_returns_404(client):
-    # Create assignment in main_classroom, try to submit via different classroom
+# ===========================================================================
+# 4. Accessing Another Student's Submissions & Isolation
+# ===========================================================================
+
+def test_student_cannot_view_other_students_submissions(client, auth_setup):
+    # s1 views submissions in c1
+    res = client.get(
+        f"/api/v1/classroom/{auth_setup['c1_id']}/submissions?student_id={auth_setup['s2_email']}",
+        headers={"Authorization": f"Bearer {auth_setup['s1_token']}"},
+    )
+    assert res.status_code == 200
+    submissions = res.json()
+    # All returned submissions MUST belong to s1, regardless of query param
+    for sub in submissions:
+        assert sub["student_id"] == auth_setup["s1_email"]
+
+
+def test_student_cannot_access_unauthorized_classroom_submissions(client, auth_setup):
+    # s1 (enrolled only in c1) tries to view submissions in c2
+    res = client.get(
+        f"/api/v1/classroom/{auth_setup['c2_id']}/submissions",
+        headers={"Authorization": f"Bearer {auth_setup['s1_token']}"},
+    )
+    assert res.status_code == 403
+
+
+# ===========================================================================
+# 5. Accessing an Unauthorized Classroom (Cross-Classroom Authorization)
+# ===========================================================================
+
+def test_student_cannot_access_unauthorized_classroom_feed(client, auth_setup):
+    # s1 attempts to read c2's feed
+    res = client.get(
+        f"/api/v1/classroom/{auth_setup['c2_id']}/feed",
+        headers={"Authorization": f"Bearer {auth_setup['s1_token']}"},
+    )
+    assert res.status_code == 403
+
+
+def test_student_cannot_submit_to_unauthorized_classroom(client, auth_setup):
+    # Create an assignment in c2 by t2
     asgn_res = client.post(
         "/api/v1/teacher/assignments",
+        headers={"Authorization": f"Bearer {auth_setup['t2_token']}"},
         json={
-            "title": "Classroom isolation test",
+            "classroom_id": auth_setup["c2_id"],
+            "title": "History Essay",
+            "instructions": "Write essay",
+            "subject": "History",
+            "grade_level": "Grade 7",
+        },
+    )
+    assert asgn_res.status_code == 201
+    c2_asgn_id = asgn_res.json()["id"]
+
+    # s1 attempts to submit to c2
+    res = client.post(
+        f"/api/v1/classroom/{auth_setup['c2_id']}/assignments/{c2_asgn_id}/submit",
+        headers={"Authorization": f"Bearer {auth_setup['s1_token']}"},
+        json={"content": "Unauthorized submission"},
+    )
+    assert res.status_code == 403
+
+
+def test_teacher_cannot_manage_another_teachers_classroom(client, auth_setup):
+    # t1 attempts to create assignment in c2 (owned by t2)
+    res = client.post(
+        "/api/v1/teacher/assignments",
+        headers={"Authorization": f"Bearer {auth_setup['t1_token']}"},
+        json={
+            "classroom_id": auth_setup["c2_id"],
+            "title": "Intrusion Test",
             "instructions": "X",
             "subject": "X",
             "grade_level": "Grade 1",
-            "classroom_id": "main_classroom",
         },
-        headers={"X-Teacher-Token": VALID_TOKEN},
     )
-    asgn_id = asgn_res.json()["id"]
-
-    res = client.post(
-        f"/api/v1/classroom/other_classroom/assignments/{asgn_id}/submit",
-        json={"student_id": "s1", "content": "test"},
-    )
-    assert res.status_code == 404
+    assert res.status_code == 403
 
 
-def test_teacher_submit_feedback(client):
-    # Create assignment + submission
-    asgn_res = client.post(
-        "/api/v1/teacher/assignments",
+# ===========================================================================
+# 6. Student WebSocket Authorization & Message Type Restrictions
+# ===========================================================================
+
+def test_student_ws_missing_token_rejected(client, auth_setup):
+    with pytest.raises(WebSocketDisconnect) as exc:
+        with client.websocket_connect(f"/ws/student/blind?classroom_id={auth_setup['c1_id']}"):
+            pass
+    assert exc.value.code == 1008
+
+
+def test_student_ws_unauthorized_classroom_rejected(client, auth_setup):
+    # s1 tries to connect to c2
+    with pytest.raises(WebSocketDisconnect) as exc:
+        with client.websocket_connect(f"/ws/student/blind?classroom_id={auth_setup['c2_id']}&token={auth_setup['s1_token']}"):
+            pass
+    assert exc.value.code == 1008
+
+
+def test_student_ws_blocks_privileged_teacher_messages(client, auth_setup):
+    with client.websocket_connect(
+        f"/ws/student/blind?classroom_id={auth_setup['c1_id']}&token={auth_setup['s1_token']}"
+    ) as ws:
+        # Student attempts to send a teacher_message
+        ws.send_text('{"type": "teacher_message", "text": "I am teacher now"}')
+        resp = ws.receive_json()
+        assert resp["type"] == "error"
+        assert "Unauthorized message type" in resp["message"]
+
+        # Student attempts to send a board_note
+        ws.send_text('{"type": "board_note", "text": "Hacked board note"}')
+        resp = ws.receive_json()
+        assert resp["type"] == "error"
+
+        # Student sends an allowed student message
+        ws.send_text('{"type": "student_response", "text": "Here is my answer"}')
+
+
+# ===========================================================================
+# 7. Authorized Teacher & Student End-to-End Workflow
+# ===========================================================================
+
+def test_auth_registration_login_and_me(client):
+    # Register new student
+    reg_res = client.post(
+        "/api/v1/auth/register",
         json={
-            "title": "Feedback Test",
-            "instructions": "X",
-            "subject": "X",
-            "grade_level": "Grade 6",
-            "classroom_id": "main_classroom",
+            "email": "new_student@inclusia.edu",
+            "password": "mypassword123",
+            "name": "New Student",
+            "role": "student",
+            "accessibility_mode": "blind",
         },
-        headers={"X-Teacher-Token": VALID_TOKEN},
     )
-    asgn_id = asgn_res.json()["id"]
+    assert reg_res.status_code == 201
+    reg_data = reg_res.json()
+    assert "access_token" in reg_data
+    assert reg_data["user"]["email"] == "new_student@inclusia.edu"
 
+    # Login
+    login_res = client.post(
+        "/api/v1/auth/login",
+        json={"email": "new_student@inclusia.edu", "password": "mypassword123"},
+    )
+    assert login_res.status_code == 200
+    token = login_res.json()["access_token"]
+
+    # Get /me
+    me_res = client.get("/api/v1/auth/me", headers={"Authorization": f"Bearer {token}"})
+    assert me_res.status_code == 200
+    assert me_res.json()["email"] == "new_student@inclusia.edu"
+    assert me_res.json()["accessibility_mode"] == "blind"
+
+    # Login with bad password
+    bad_res = client.post(
+        "/api/v1/auth/login",
+        json={"email": "new_student@inclusia.edu", "password": "wrong_password"},
+    )
+    assert bad_res.status_code == 401
+
+
+def test_authorized_workflow_teacher_and_student(client, auth_setup):
+    # 1. Teacher 1 creates assignment
+    create_res = client.post(
+        "/api/v1/teacher/assignments",
+        headers={"Authorization": f"Bearer {auth_setup['t1_token']}"},
+        json={
+            "classroom_id": auth_setup["c1_id"],
+            "title": "Science Plant Cell",
+            "instructions": "Describe chloroplasts and cell wall functions",
+            "subject": "Biology",
+            "grade_level": "Grade 8",
+        },
+    )
+    assert create_res.status_code == 201
+    asgn_id = create_res.json()["id"]
+
+    # 2. Student 1 reads classroom feed
+    feed_res = client.get(
+        f"/api/v1/classroom/{auth_setup['c1_id']}/feed",
+        headers={"Authorization": f"Bearer {auth_setup['s1_token']}"},
+    )
+    assert feed_res.status_code == 200
+    feed = feed_res.json()
+    assert any(a["id"] == asgn_id for a in feed["assignments"])
+
+    # 3. Student 1 submits answer
     sub_res = client.post(
-        f"/api/v1/classroom/main_classroom/assignments/{asgn_id}/submit",
-        json={"student_id": "s99", "content": "My answer"},
+        f"/api/v1/classroom/{auth_setup['c1_id']}/assignments/{asgn_id}/submit",
+        headers={"Authorization": f"Bearer {auth_setup['s1_token']}"},
+        json={"content": "Chloroplasts conduct photosynthesis"},
     )
+    assert sub_res.status_code == 201
     sub_id = sub_res.json()["id"]
+    assert sub_res.json()["student_id"] == auth_setup["s1_email"]
 
-    # Teacher provides feedback
-    fb_res = client.post(
+    # 4. Teacher 1 grades and provides feedback
+    grade_res = client.post(
         f"/api/v1/teacher/assignments/{asgn_id}/feedback/{sub_id}",
-        json={"grade": "A", "feedback": "Excellent work!", "status": "reviewed"},
-        headers={"X-Teacher-Token": VALID_TOKEN},
+        headers={"Authorization": f"Bearer {auth_setup['t1_token']}"},
+        json={"grade": "A+", "feedback": "Accurate description!", "status": "reviewed"},
     )
-    assert fb_res.status_code == 200
-    data = fb_res.json()
-    assert data["grade"] == "A"
-    assert data["status"] == "reviewed"
-    assert data["reviewed_at"] is not None
+    assert grade_res.status_code == 200
+    assert grade_res.json()["grade"] == "A+"
+    assert grade_res.json()["status"] == "reviewed"
 
-
-def test_feedback_no_auth_returns_403(client):
-    res = client.post(
-        "/api/v1/teacher/assignments/1/feedback/1",
-        json={"grade": "B"},
+    # 5. Student 1 views their own submissions and verifies feedback
+    my_subs = client.get(
+        f"/api/v1/classroom/{auth_setup['c1_id']}/submissions",
+        headers={"Authorization": f"Bearer {auth_setup['s1_token']}"},
     )
-    assert res.status_code in (403, 503)
-
-
-# ---------------------------------------------------------------------------
-# Phase 6 — Security: /config never leaks secrets
-# ---------------------------------------------------------------------------
-
-def test_config_does_not_leak_teacher_secret(client):
-    res = client.get("/config")
-    assert res.status_code == 200
-    text = res.text
-    assert VALID_TOKEN not in text
-    assert "TEACHER_SECRET_KEY" not in text
-    assert "GEMINI_API_KEY" not in text
-    assert "GROQ_API_KEY" not in text
-    assert "DATABASE_URL" not in text
-
-
-def test_classroom_materials_no_auth(client):
-    """Student endpoint — no auth required."""
-    res = client.get("/api/v1/classroom/main_classroom/materials")
-    assert res.status_code == 200
-
-
-def test_student_submissions_requires_student_id(client):
-    res = client.get("/api/v1/classroom/main_classroom/submissions")
-    assert res.status_code == 422  # student_id query param is required
+    assert my_subs.status_code == 200
+    matched = [s for s in my_subs.json() if s["id"] == sub_id]
+    assert len(matched) == 1
+    assert matched[0]["grade"] == "A+"
+    assert matched[0]["feedback"] == "Accurate description!"

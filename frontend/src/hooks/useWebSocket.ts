@@ -1,19 +1,28 @@
 import { useEffect, useRef, useState, useCallback } from 'react';
+import { getAuthToken } from '@/services/authApi';
 
 export interface ClassroomWSMessage {
-  type: 'board_note' | 'speech_input' | 'broadcast';
+  type: 'board_note' | 'speech_input' | 'broadcast' | 'teacher_message' | 'student_response';
   text: string;
   source?: string;
   sender_mode?: string;
+  [key: string]: unknown;
 }
 
-export function useWebSocket(mode: 'blind' | 'deaf' | 'teacher') {
+export function useWebSocket(mode: 'blind' | 'deaf' | 'teacher', classroomId = 'main_classroom') {
   const [isConnected, setIsConnected] = useState<boolean>(false);
   const [lastMessage, setLastMessage] = useState<ClassroomWSMessage | null>(null);
   const wsRef = useRef<WebSocket | null>(null);
   const reconnectTimeoutRef = useRef<number | null>(null);
 
   const connect = useCallback(() => {
+    const token = getAuthToken();
+    if (!token) {
+      // Defer connection until user has authenticated
+      setIsConnected(false);
+      return;
+    }
+
     // Derive WebSocket URL
     const envWs = import.meta.env.VITE_WS_URL;
     let wsBase = envWs;
@@ -23,7 +32,11 @@ export function useWebSocket(mode: 'blind' | 'deaf' | 'teacher') {
       wsBase = `${isHttps ? 'wss:' : 'ws:'}//${loc.hostname}:8000`;
     }
 
-    const url = `${wsBase.replace(/\/+$/, '')}/ws/student/${mode}`;
+    const endpoint = mode === 'teacher'
+      ? `/ws/teacher/${encodeURIComponent(classroomId)}?token=${encodeURIComponent(token)}`
+      : `/ws/student/${encodeURIComponent(mode)}?classroom_id=${encodeURIComponent(classroomId)}&token=${encodeURIComponent(token)}`;
+
+    const url = `${wsBase.replace(/\/+$/, '')}${endpoint}`;
 
     try {
       const ws = new WebSocket(url);
@@ -47,10 +60,12 @@ export function useWebSocket(mode: 'blind' | 'deaf' | 'teacher') {
 
       ws.onclose = () => {
         setIsConnected(false);
-        // Exponential reconnect retry
-        reconnectTimeoutRef.current = window.setTimeout(() => {
-          connect();
-        }, 4000);
+        // Exponential reconnect retry if still authorized
+        if (getAuthToken()) {
+          reconnectTimeoutRef.current = window.setTimeout(() => {
+            connect();
+          }, 4000);
+        }
       };
 
       ws.onerror = () => {
@@ -59,7 +74,7 @@ export function useWebSocket(mode: 'blind' | 'deaf' | 'teacher') {
     } catch {
       setIsConnected(false);
     }
-  }, [mode]);
+  }, [mode, classroomId]);
 
   useEffect(() => {
     connect();

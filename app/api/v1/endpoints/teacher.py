@@ -1,10 +1,11 @@
-"""Teacher-only endpoints — protected by X-Teacher-Token header."""
+"""Teacher-only endpoints — protected by Bearer JWT authentication and classroom authorization."""
 from typing import List, Optional
 from datetime import datetime, timezone
-from fastapi import APIRouter, Depends, HTTPException, Query
+from fastapi import APIRouter, Depends, HTTPException, Query, status
 from sqlalchemy.orm import Session
 
-from app.api.deps import get_db, verify_teacher_token
+from app.api.deps import get_db, require_teacher, verify_classroom_membership
+from app.models.user import User, Classroom
 from app.models.lesson import Lesson
 from app.models.material import TeacherMaterial
 from app.models.announcement import ClassroomAnnouncement
@@ -18,22 +19,40 @@ from app.schemas.material import MaterialCreate, MaterialOut
 router = APIRouter()
 
 
+def _teacher_classroom_ids(teacher: User, db: Session) -> List[str]:
+    """Return IDs of all classrooms owned by this teacher."""
+    if teacher.role == "admin":
+        return [c.id for c in db.query(Classroom.id).all()]
+    return [c.id for c in db.query(Classroom.id).filter(Classroom.teacher_id == teacher.id).all()]
+
+
 # ---------------------------------------------------------------------------
 # Dashboard overview
 # ---------------------------------------------------------------------------
 @router.get("/dashboard")
 def get_dashboard(
     db: Session = Depends(get_db),
-    _: None = Depends(verify_teacher_token),
+    teacher: User = Depends(require_teacher),
 ):
+    classroom_ids = _teacher_classroom_ids(teacher, db)
+    asgn_query = db.query(Assignment)
+    if teacher.role != "admin":
+        asgn_query = asgn_query.filter(Assignment.classroom_id.in_(classroom_ids))
+    asgn_ids = [a.id for a in asgn_query.all()]
+
+    sub_query = db.query(AssignmentSubmission).filter(AssignmentSubmission.assignment_id.in_(asgn_ids))
+    pending_query = sub_query.filter(AssignmentSubmission.status == "submitted")
+
+    ann_query = db.query(ClassroomAnnouncement)
+    if teacher.role != "admin":
+        ann_query = ann_query.filter(ClassroomAnnouncement.classroom_id.in_(classroom_ids))
+
     return {
         "lesson_count": db.query(Lesson).count(),
-        "announcement_count": db.query(ClassroomAnnouncement).count(),
-        "assignment_count": db.query(Assignment).count(),
-        "submission_count": db.query(AssignmentSubmission).count(),
-        "pending_review_count": db.query(AssignmentSubmission).filter(
-            AssignmentSubmission.status == "submitted"
-        ).count(),
+        "announcement_count": ann_query.count(),
+        "assignment_count": len(asgn_ids),
+        "submission_count": sub_query.count() if asgn_ids else 0,
+        "pending_review_count": pending_query.count() if asgn_ids else 0,
     }
 
 
@@ -43,7 +62,7 @@ def get_dashboard(
 @router.get("/lessons")
 def list_lessons_for_teacher(
     db: Session = Depends(get_db),
-    _: None = Depends(verify_teacher_token),
+    _: User = Depends(require_teacher),
 ):
     lessons = db.query(Lesson).order_by(Lesson.created_at.desc()).all()
     result = []
@@ -71,22 +90,34 @@ def list_lessons_for_teacher(
 def list_materials(
     classroom_id: Optional[str] = Query(None),
     db: Session = Depends(get_db),
-    _: None = Depends(verify_teacher_token),
+    teacher: User = Depends(require_teacher),
 ):
-    q = db.query(TeacherMaterial).order_by(TeacherMaterial.created_at.desc())
     if classroom_id:
-        q = q.filter(TeacherMaterial.classroom_id == classroom_id)
-    return q.all()
+        verify_classroom_membership(teacher, classroom_id, db)
+        return (
+            db.query(TeacherMaterial)
+            .filter(TeacherMaterial.classroom_id == classroom_id)
+            .order_by(TeacherMaterial.created_at.desc())
+            .all()
+        )
+    classroom_ids = _teacher_classroom_ids(teacher, db)
+    return (
+        db.query(TeacherMaterial)
+        .filter(TeacherMaterial.classroom_id.in_(classroom_ids))
+        .order_by(TeacherMaterial.created_at.desc())
+        .all()
+    )
 
 
 @router.post("/materials", response_model=MaterialOut, status_code=201)
 def create_material(
     body: MaterialCreate,
     db: Session = Depends(get_db),
-    _: None = Depends(verify_teacher_token),
+    teacher: User = Depends(require_teacher),
 ):
     if not body.title.strip():
         raise HTTPException(status_code=422, detail="Title is required.")
+    verify_classroom_membership(teacher, body.classroom_id, db)
     if body.lesson_id:
         lesson = db.query(Lesson).filter(Lesson.id == body.lesson_id).first()
         if not lesson:
@@ -110,11 +141,12 @@ def create_material(
 def get_material(
     material_id: int,
     db: Session = Depends(get_db),
-    _: None = Depends(verify_teacher_token),
+    teacher: User = Depends(require_teacher),
 ):
     material = db.query(TeacherMaterial).filter(TeacherMaterial.id == material_id).first()
     if not material:
         raise HTTPException(status_code=404, detail="Material not found.")
+    verify_classroom_membership(teacher, material.classroom_id, db)
     return material
 
 
@@ -122,11 +154,12 @@ def get_material(
 def delete_material(
     material_id: int,
     db: Session = Depends(get_db),
-    _: None = Depends(verify_teacher_token),
+    teacher: User = Depends(require_teacher),
 ):
     material = db.query(TeacherMaterial).filter(TeacherMaterial.id == material_id).first()
     if not material:
         raise HTTPException(status_code=404, detail="Material not found.")
+    verify_classroom_membership(teacher, material.classroom_id, db)
     db.delete(material)
     db.commit()
 
@@ -138,22 +171,34 @@ def delete_material(
 def list_assignments(
     classroom_id: Optional[str] = Query(None),
     db: Session = Depends(get_db),
-    _: None = Depends(verify_teacher_token),
+    teacher: User = Depends(require_teacher),
 ):
-    q = db.query(Assignment).order_by(Assignment.created_at.desc())
     if classroom_id:
-        q = q.filter(Assignment.classroom_id == classroom_id)
-    return q.all()
+        verify_classroom_membership(teacher, classroom_id, db)
+        return (
+            db.query(Assignment)
+            .filter(Assignment.classroom_id == classroom_id)
+            .order_by(Assignment.created_at.desc())
+            .all()
+        )
+    classroom_ids = _teacher_classroom_ids(teacher, db)
+    return (
+        db.query(Assignment)
+        .filter(Assignment.classroom_id.in_(classroom_ids))
+        .order_by(Assignment.created_at.desc())
+        .all()
+    )
 
 
 @router.post("/assignments", response_model=AssignmentOut, status_code=201)
 def create_assignment(
     body: AssignmentCreate,
     db: Session = Depends(get_db),
-    _: None = Depends(verify_teacher_token),
+    teacher: User = Depends(require_teacher),
 ):
     if not body.title.strip() or not body.instructions.strip():
         raise HTTPException(status_code=422, detail="Title and instructions are required.")
+    verify_classroom_membership(teacher, body.classroom_id, db)
     assignment = Assignment(
         classroom_id=body.classroom_id,
         title=body.title.strip(),
@@ -162,7 +207,7 @@ def create_assignment(
         grade_level=body.grade_level.strip(),
         deadline=body.deadline,
         attached_resource_url=body.attached_resource_url,
-        teacher_id=body.teacher_id,
+        teacher_id=str(teacher.id),
     )
     db.add(assignment)
     db.commit()
@@ -174,11 +219,12 @@ def create_assignment(
 def get_assignment(
     assignment_id: int,
     db: Session = Depends(get_db),
-    _: None = Depends(verify_teacher_token),
+    teacher: User = Depends(require_teacher),
 ):
     assignment = db.query(Assignment).filter(Assignment.id == assignment_id).first()
     if not assignment:
         raise HTTPException(status_code=404, detail="Assignment not found.")
+    verify_classroom_membership(teacher, assignment.classroom_id, db)
     return assignment
 
 
@@ -188,8 +234,13 @@ def submit_feedback(
     submission_id: int,
     body: SubmissionFeedback,
     db: Session = Depends(get_db),
-    _: None = Depends(verify_teacher_token),
+    teacher: User = Depends(require_teacher),
 ):
+    assignment = db.query(Assignment).filter(Assignment.id == assignment_id).first()
+    if not assignment:
+        raise HTTPException(status_code=404, detail="Assignment not found.")
+    verify_classroom_membership(teacher, assignment.classroom_id, db)
+
     sub = db.query(AssignmentSubmission).filter(
         AssignmentSubmission.id == submission_id,
         AssignmentSubmission.assignment_id == assignment_id,
@@ -211,7 +262,7 @@ def submit_feedback(
 @router.get("/progress")
 def get_progress_overview(
     db: Session = Depends(get_db),
-    _: None = Depends(verify_teacher_token),
+    _: User = Depends(require_teacher),
 ):
     rows = db.query(StudentProgress).order_by(StudentProgress.id.desc()).limit(200).all()
     return [
@@ -235,11 +286,14 @@ def get_progress_overview(
 def teacher_create_announcement(
     body: dict,
     db: Session = Depends(get_db),
-    _: None = Depends(verify_teacher_token),
+    teacher: User = Depends(require_teacher),
 ):
     from app.models.enums import AudioPriority, AlertVisualType
+    classroom_id = body.get("classroom_id", "main_classroom")
+    verify_classroom_membership(teacher, classroom_id, db)
+
     announcement = ClassroomAnnouncement(
-        classroom_id=body.get("classroom_id", "main_classroom"),
+        classroom_id=classroom_id,
         title=body.get("title", "").strip(),
         content=body.get("content", "").strip(),
         audio_priority=body.get("audio_priority", AudioPriority.NORMAL),

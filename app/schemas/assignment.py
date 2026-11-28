@@ -5,9 +5,9 @@ from pydantic import BaseModel
 
 
 class SubmissionCreate(BaseModel):
-    student_id: str
-    student_name: str = "Student"
-    accessibility_mode: str = "universal"
+    student_id: Optional[str] = None
+    student_name: Optional[str] = None
+    accessibility_mode: Optional[str] = None
     content: Optional[str] = None
     attachment_url: Optional[str] = None
 

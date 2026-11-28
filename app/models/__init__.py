@@ -11,6 +11,7 @@ from app.models.announcement import ClassroomAnnouncement
 from app.models.material import TeacherMaterial
 from app.models.progress import StudentProgress
 from app.models.assignment import Assignment, AssignmentSubmission
+from app.models.user import User, Classroom, ClassroomEnrollment
 
 __all__ = [
     "Base",
@@ -27,4 +28,7 @@ __all__ = [
     "StudentProgress",
     "Assignment",
     "AssignmentSubmission",
+    "User",
+    "Classroom",
+    "ClassroomEnrollment",
 ]

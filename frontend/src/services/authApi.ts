@@ -1,0 +1,124 @@
+/**
+ * Authentication & session management service for Inclusia.
+ * Stores JWT in localStorage and attaches Bearer tokens to authenticated requests.
+ * Zero hardcoded build secrets.
+ */
+
+const API_BASE = (import.meta.env.VITE_API_BASE_URL || 'http://localhost:8000/api/v1').replace(/\/+$/, '');
+
+export interface User {
+  id: number;
+  email: string;
+  name: string;
+  role: 'teacher' | 'student' | 'admin';
+  accessibility_mode: string;
+  classrooms: string[];
+}
+
+export interface TokenResponse {
+  access_token: string;
+  token_type: string;
+  user: User;
+}
+
+const TOKEN_KEY = 'inclusia_auth_token';
+const USER_KEY = 'inclusia_auth_user';
+
+export function getAuthToken(): string | null {
+  try {
+    return localStorage.getItem(TOKEN_KEY);
+  } catch {
+    return null;
+  }
+}
+
+export function getCurrentUser(): User | null {
+  try {
+    const raw = localStorage.getItem(USER_KEY);
+    return raw ? JSON.parse(raw) : null;
+  } catch {
+    return null;
+  }
+}
+
+export function setAuthSession(token: string, user: User): void {
+  try {
+    localStorage.setItem(TOKEN_KEY, token);
+    localStorage.setItem(USER_KEY, JSON.stringify(user));
+  } catch (e) {
+    console.error('Failed to persist auth session:', e);
+  }
+}
+
+export function clearAuthSession(): void {
+  try {
+    localStorage.removeItem(TOKEN_KEY);
+    localStorage.removeItem(USER_KEY);
+  } catch (e) {
+    console.error('Failed to clear auth session:', e);
+  }
+}
+
+export function getAuthHeaders(): HeadersInit {
+  const token = getAuthToken();
+  const headers: Record<string, string> = {
+    'Content-Type': 'application/json',
+  };
+  if (token) {
+    headers['Authorization'] = `Bearer ${token}`;
+  }
+  return headers;
+}
+
+export const authApi = {
+  login: async (email: string, password: string): Promise<TokenResponse> => {
+    const res = await fetch(`${API_BASE}/auth/login`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ email, password }),
+    });
+    if (!res.ok) {
+      const err = await res.json().catch(() => ({ detail: 'Authentication failed' }));
+      throw new Error(err.detail || 'Invalid email or password');
+    }
+    const data: TokenResponse = await res.json();
+    setAuthSession(data.access_token, data.user);
+    return data;
+  },
+
+  register: async (payload: { email: string; password: string; name: string; role?: string; accessibility_mode?: string }): Promise<TokenResponse> => {
+    const res = await fetch(`${API_BASE}/auth/register`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload),
+    });
+    if (!res.ok) {
+      const err = await res.json().catch(() => ({ detail: 'Registration failed' }));
+      throw new Error(err.detail || 'Registration failed');
+    }
+    const data: TokenResponse = await res.json();
+    setAuthSession(data.access_token, data.user);
+    return data;
+  },
+
+  getMe: async (): Promise<User> => {
+    const res = await fetch(`${API_BASE}/auth/me`, {
+      headers: getAuthHeaders(),
+    });
+    if (!res.ok) {
+      clearAuthSession();
+      throw new Error('Session expired. Please log in again.');
+    }
+    const user: User = await res.json();
+    try {
+      localStorage.setItem(USER_KEY, JSON.stringify(user));
+    } catch {
+      // ignore storage error
+    }
+    return user;
+  },
+
+  logout: (): void => {
+    clearAuthSession();
+  },
+};
