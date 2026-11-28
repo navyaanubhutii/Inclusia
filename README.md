@@ -1,6 +1,6 @@
  <div align="center">
 
-# Inclusia (formerly Shikshit Bharat)
+# Inclusia 
 
 [![Typing SVG](https://readme-typing-svg.demolab.com?font=Atkinson+Hyperlegible+Next&weight=800&size=30&pause=1000&color=2563EB&center=true&vCenter=true&width=650&lines=Education+Without+Barriers;Empowering+Blind+Learners;Empowering+Deaf+Learners;Accessibility+by+Design)](https://git.io/typing-svg)
 
