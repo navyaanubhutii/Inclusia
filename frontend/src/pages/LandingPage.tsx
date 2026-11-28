@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useState, useRef, useCallback } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { setStoredMode, getStoredMode } from '@/utils/preferences';
 import { getHealth } from '@/services/api';
@@ -7,8 +7,11 @@ import { useAccessibilityDetection } from '@/hooks/useAccessibilityDetection';
 import { SkipLink } from '@/components/SkipLink';
 import { LiveAnnouncer } from '@/components/LiveAnnouncer';
 import { StatusBadge } from '@/components/StatusBadge';
+import { tts } from '@/utils/tts';
 import {
   Volume2,
+  VolumeX,
+  RotateCcw,
   Eye,
   ArrowRight,
   Keyboard,
@@ -20,6 +23,9 @@ import {
   Send,
   Radio,
 } from 'lucide-react';
+
+const WELCOME_VOICE_PROMPT =
+  'Welcome to Inclusia. Press Space for Blind Mode. Press D for Deaf Mode. You can also select your preferred learning mode on the screen.';
 
 const QUOTES = [
   {
@@ -57,6 +63,10 @@ export const LandingPage: React.FC = () => {
   const [apiConnected, setApiConnected] = useState<boolean | null>(null);
   const [previousMode, setPreviousMode] = useState<'blind' | 'deaf' | 'unset'>('unset');
 
+  // Audio Guidance state & deduplication
+  const [audioState, setAudioState] = useState<'idle' | 'speaking' | 'blocked' | 'completed'>('idle');
+  const speechAttemptedRef = useRef<boolean>(false);
+
   // Quotes carousel
   const [currentQuoteIndex, setCurrentQuoteIndex] = useState<number>(0);
 
@@ -71,18 +81,86 @@ export const LandingPage: React.FC = () => {
   );
   const [activeFrameIndex, setActiveFrameIndex] = useState<number>(0);
 
+  const speakWelcomeGuidance = useCallback((_force?: boolean) => {
+    if (!tts.isSupported()) {
+      setAudioState('blocked');
+      return;
+    }
+
+    tts.stop();
+
+    const initiated = tts.speak(WELCOME_VOICE_PROMPT, {
+      onStart: () => {
+        setAudioState('speaking');
+      },
+      onEnd: () => {
+        setAudioState('completed');
+      },
+      onError: (err: unknown) => {
+        const errorObj = err as { error?: string };
+        if (errorObj?.error === 'not-allowed') {
+          setAudioState('blocked');
+        } else {
+          setAudioState('idle');
+        }
+      },
+    });
+
+    if (!initiated) {
+      setAudioState('blocked');
+    } else {
+      setTimeout(() => {
+        if (!tts.isSpeaking() && audioState !== 'completed' && audioState !== 'speaking') {
+          setAudioState((prev) => (prev === 'speaking' || prev === 'completed' ? prev : 'blocked'));
+        }
+      }, 500);
+    }
+  }, [audioState]);
+
   useEffect(() => {
     const stored = getStoredMode();
     setPreviousMode(stored);
 
-    setAnnouncement(
-      'Welcome to Inclusia. Press B or 1 for Blind Audio & Braille track. Press D or 2 for Deaf Visual & Sign Language track. Press Space for instant Blind mode.'
-    );
+    // Make welcome instructions immediately available to assistive screen readers
+    setAnnouncement(WELCOME_VOICE_PROMPT);
 
     getHealth()
       .then(() => setApiConnected(true))
       .catch(() => setApiConnected(false));
-  }, []);
+
+    // Attempt welcome audio guidance once on mount (respecting autoplay policies)
+    if (!speechAttemptedRef.current) {
+      speechAttemptedRef.current = true;
+      speakWelcomeGuidance(false);
+    }
+
+    return () => {
+      // Cleanup: stop speech when navigating away from Landing Page
+      tts.stop();
+    };
+  }, [speakWelcomeGuidance]);
+
+  // First user interaction listener: if autoplay was blocked, play audio upon user's first gesture
+  useEffect(() => {
+    if (audioState !== 'blocked') return;
+
+    const handleFirstUserInteraction = (e: Event) => {
+      const target = e.target as HTMLElement;
+      if (target?.closest('input') || target?.closest('textarea')) return;
+
+      speakWelcomeGuidance(true);
+      window.removeEventListener('click', handleFirstUserInteraction);
+      window.removeEventListener('keydown', handleFirstUserInteraction);
+    };
+
+    window.addEventListener('click', handleFirstUserInteraction, { once: true });
+    window.addEventListener('keydown', handleFirstUserInteraction, { once: true });
+
+    return () => {
+      window.removeEventListener('click', handleFirstUserInteraction);
+      window.removeEventListener('keydown', handleFirstUserInteraction);
+    };
+  }, [audioState, speakWelcomeGuidance]);
 
   // Quotes rotation
   useEffect(() => {
@@ -109,7 +187,7 @@ export const LandingPage: React.FC = () => {
       }
 
       const key = e.key.toLowerCase();
-      if (key === ' ' || key === 'b' || key === '1') {
+      if (e.code === 'Space' || key === ' ' || key === 'b' || key === '1') {
         e.preventDefault();
         selectMode('blind');
       } else if (key === 'd' || key === '2') {
@@ -123,6 +201,7 @@ export const LandingPage: React.FC = () => {
   }, [navigate]);
 
   const selectMode = (mode: 'blind' | 'deaf') => {
+    tts.stop();
     setStoredMode(mode);
     navigate(mode === 'blind' ? '/blind' : '/deaf');
   };
@@ -160,6 +239,16 @@ export const LandingPage: React.FC = () => {
             </div>
           </div>
           <div className="flex items-center gap-3">
+            <button
+              type="button"
+              onClick={() => speakWelcomeGuidance(true)}
+              aria-label="Replay welcome voice prompt"
+              className="inline-flex items-center gap-1.5 text-xs font-bold text-indigo-700 bg-indigo-50 hover:bg-indigo-100 border border-indigo-200 px-3 py-1.5 rounded-lg transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-indigo-600"
+            >
+              <RotateCcw className="w-3.5 h-3.5" aria-hidden="true" />
+              <span className="hidden sm:inline">Replay Voice Guidance</span>
+              <span className="sm:hidden">Voice</span>
+            </button>
             <StatusBadge isOnline={apiConnected} appName="Inclusia API" />
             <a
               href="#isl-demo"
@@ -173,6 +262,35 @@ export const LandingPage: React.FC = () => {
 
       {/* Main Content */}
       <main id="main-content" className="flex-1 max-w-6xl mx-auto px-6 py-10 w-full space-y-16">
+        {/* Prominent Accessible Autoplay Recovery Banner */}
+        {audioState === 'blocked' && (
+          <div
+            role="region"
+            aria-label="Audio Guidance Banner"
+            className="p-4 bg-amber-50 border-2 border-amber-400 text-amber-950 rounded-xl shadow-md flex flex-wrap items-center justify-between gap-4 animate-fade-in"
+          >
+            <div className="flex items-center gap-3">
+              <div className="w-10 h-10 rounded-lg bg-amber-200 text-amber-900 flex items-center justify-center shrink-0">
+                <VolumeX className="w-6 h-6" aria-hidden="true" />
+              </div>
+              <div>
+                <h2 className="text-sm font-bold text-amber-950">Audio Guidance Is Ready</h2>
+                <p className="text-xs text-amber-900 mt-0.5">
+                  Your browser requires a gesture to start audio. Click &quot;Enable Audio Guidance&quot; or press any key to listen.
+                </p>
+              </div>
+            </div>
+            <button
+              type="button"
+              onClick={() => speakWelcomeGuidance(true)}
+              className="px-5 py-2.5 bg-indigo-600 hover:bg-indigo-700 text-white font-extrabold text-xs rounded-lg transition-colors flex items-center gap-2 shadow-sm focus:outline-none focus-visible:ring-4 focus-visible:ring-indigo-500"
+              aria-label="Enable audio guidance and listen to welcome voice prompt"
+            >
+              <Volume2 className="w-4 h-4" aria-hidden="true" />
+              <span>Enable Audio Guidance</span>
+            </button>
+          </div>
+        )}
         {/* Silent Handshake Automatic Suggestion Banner */}
         {a11y.suggestedMode && !dismissHandshake && (
           <div
@@ -260,16 +378,27 @@ export const LandingPage: React.FC = () => {
             </div>
           </div>
 
-          {/* Keyboard Quick Navigation Hint */}
+          {/* Keyboard Quick Navigation Hint & Voice Guidance */}
           <div
             role="note"
-            aria-label="Keyboard navigation hint"
-            className="bg-white border-2 border-indigo-200/80 rounded-xl p-3 text-center text-xs sm:text-sm text-ink-700 flex flex-wrap items-center justify-center gap-2 shadow-sm"
+            aria-label="Keyboard navigation and audio guidance"
+            className="bg-white border-2 border-indigo-200/80 rounded-xl p-3 text-center text-xs sm:text-sm text-ink-700 flex flex-wrap items-center justify-center gap-3 shadow-sm"
           >
-            <Keyboard className="w-4 h-4 text-indigo-600" aria-hidden="true" />
-            <span>
-              Instant keyboard entry: Press <kbd className="px-2 py-0.5 bg-indigo-50 border border-indigo-300 rounded font-mono font-bold text-xs text-indigo-800">Space</kbd> or <kbd className="px-2 py-0.5 bg-indigo-50 border border-indigo-300 rounded font-mono font-bold text-xs text-indigo-800">B</kbd> for Blind Mode, or <kbd className="px-2 py-0.5 bg-teal-50 border border-teal-300 rounded font-mono font-bold text-xs text-teal-800">D</kbd> for Deaf Mode.
-            </span>
+            <div className="flex items-center gap-1.5 text-indigo-700 font-semibold">
+              <Keyboard className="w-4 h-4 text-indigo-600" aria-hidden="true" />
+              <span>
+                Shortcuts: Press <kbd className="px-2 py-0.5 bg-indigo-50 border border-indigo-300 rounded font-mono font-bold text-xs text-indigo-800">Space</kbd>, <kbd className="px-2 py-0.5 bg-indigo-50 border border-indigo-300 rounded font-mono font-bold text-xs text-indigo-800">B</kbd>, or <kbd className="px-2 py-0.5 bg-indigo-50 border border-indigo-300 rounded font-mono font-bold text-xs text-indigo-800">1</kbd> for Blind Mode, or <kbd className="px-2 py-0.5 bg-teal-50 border border-teal-300 rounded font-mono font-bold text-xs text-teal-800">D</kbd> or <kbd className="px-2 py-0.5 bg-teal-50 border border-teal-300 rounded font-mono font-bold text-xs text-teal-800">2</kbd> for Deaf Mode.
+              </span>
+            </div>
+            <button
+              type="button"
+              onClick={() => speakWelcomeGuidance(true)}
+              className="inline-flex items-center gap-1 text-xs font-bold text-indigo-600 hover:text-indigo-800 underline focus:outline-none focus-visible:ring-2 focus-visible:ring-indigo-600"
+              aria-label="Replay audio guidance instructions"
+            >
+              <Volume2 className="w-3.5 h-3.5" aria-hidden="true" />
+              <span>{audioState === 'speaking' ? 'Speaking now...' : 'Replay Audio Guidance'}</span>
+            </button>
           </div>
         </section>
 

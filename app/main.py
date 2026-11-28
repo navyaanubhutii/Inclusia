@@ -3,8 +3,10 @@ import base64
 import urllib.request
 import urllib.parse
 import re
+import logging
 from contextlib import asynccontextmanager
-from fastapi import FastAPI, WebSocket, WebSocketDisconnect, UploadFile, File
+from typing import Optional
+from fastapi import FastAPI, WebSocket, WebSocketDisconnect, UploadFile, File, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 from app.core.config import settings
@@ -23,13 +25,14 @@ if settings.GROQ_API_KEY:
     except ImportError:
         print("groq package not installed. Run: pip install groq")
 
+gemini_client = None
 if settings.GEMINI_API_KEY:
     try:
-        import google.generativeai as genai
-        genai.configure(api_key=settings.GEMINI_API_KEY)
-        print("Gemini client configured.")
+        from google import genai
+        gemini_client = genai.Client(api_key=settings.GEMINI_API_KEY)
+        print("Google GenAI client initialised.")
     except ImportError:
-        print("google-generativeai package not installed. Run: pip install google-generativeai")
+        print("google-genai package not installed. Run: pip install google-genai")
 
 
 # ---------------------------------------------------------------------------
@@ -287,22 +290,52 @@ async def summarise_lesson(request: dict):
 # ---------------------------------------------------------------------------
 # Board OCR — Groq Llama 4 Scout vision (primary) → Gemini Flash (fallback)
 # ---------------------------------------------------------------------------
+logger = logging.getLogger("inclusia.ocr")
+logging.basicConfig(level=logging.INFO)
+
+ALLOWED_OCR_MIME_TYPES = {
+    "image/jpeg",
+    "image/jpg",
+    "image/png",
+    "image/webp",
+}
+MAX_IMAGE_SIZE_BYTES = 10 * 1024 * 1024  # 10 MB maximum upload limit
+
+
 @app.post("/api/board-ocr", tags=["OCR"])
 async def board_ocr(file: UploadFile = File(...)):
     """
     Extract text from a classroom board photograph.
-    Primary: Groq llama-4-scout-17b-16e-instruct vision model.
-    Fallback: Google Gemini 2.0 Flash.
-    Returns: { "text": "...", "source": "groq" | "gemini" | "mock" }
+    Primary: Groq meta-llama/llama-4-scout-17b-16e-instruct vision model.
+    Fallback: Google Gemini 2.0 Flash / 1.5 Flash.
+    Returns: { "text": "...", "source": "groq" | "gemini" }
     Broadcasts result via WebSocket to all connected clients.
     """
-    image_bytes = await file.read()
-    image_b64 = base64.b64encode(image_bytes).decode("utf-8")
-    mime_type = file.content_type or "image/jpeg"
+    mime_type = (file.content_type or "").lower().split(";")[0].strip()
+    if mime_type not in ALLOWED_OCR_MIME_TYPES:
+        raise HTTPException(
+            status_code=415,
+            detail=f"Unsupported image format '{mime_type}'. Supported formats: JPEG, PNG, WebP."
+        )
 
-    # --- Primary: Groq vision ---
+    image_bytes = await file.read()
+    if not image_bytes:
+        raise HTTPException(status_code=400, detail="Uploaded image file is empty.")
+
+    if len(image_bytes) > MAX_IMAGE_SIZE_BYTES:
+        raise HTTPException(
+            status_code=413,
+            detail=f"Image file exceeds 10 MB limit (received {len(image_bytes) / (1024 * 1024):.1f} MB)."
+        )
+
+    image_b64 = base64.b64encode(image_bytes).decode("utf-8")
+    extracted_text: Optional[str] = None
+    ocr_source: Optional[str] = None
+
+    # --- Primary: Groq Vision ---
     if groq_client:
         try:
+            logger.info("Attempting board OCR using primary Groq Vision provider.")
             response = groq_client.chat.completions.create(
                 model="meta-llama/llama-4-scout-17b-16e-instruct",
                 messages=[
@@ -328,34 +361,85 @@ async def board_ocr(file: UploadFile = File(...)):
                 max_tokens=1024,
             )
             extracted = response.choices[0].message.content.strip()
-            await manager.broadcast({"type": "board_note", "text": extracted, "source": "groq"})
-            return {"text": extracted, "source": "groq"}
+            if extracted:
+                extracted_text = extracted
+                ocr_source = "groq"
+                logger.info("Board OCR successfully completed using Groq Vision provider.")
         except Exception as e:
-            print(f"Groq OCR error: {e}")
+            logger.warning("Groq Vision OCR failed (%s): %s. Attempting Gemini fallback.", type(e).__name__, str(e))
 
-    # --- Fallback: Gemini Flash ---
-    if settings.GEMINI_API_KEY:
+    # --- Fallback: Google Gemini Vision (google-genai SDK) ---
+    if not extracted_text and settings.GEMINI_API_KEY:
         try:
-            import google.generativeai as genai
-            model = genai.GenerativeModel("gemini-2.0-flash")
+            logger.info("Attempting board OCR using Google Gemini Vision fallback (google-genai SDK)...")
+            from google import genai
             import PIL.Image
             import io
-            image = PIL.Image.open(io.BytesIO(image_bytes))
-            response = model.generate_content([
-                "Extract all text visible on the classroom board in this image. "
-                "Preserve line breaks. Output ONLY the extracted text, nothing else.",
-                image,
-            ])
-            extracted = response.text.strip()
-            await manager.broadcast({"type": "board_note", "text": extracted, "source": "gemini"})
-            return {"text": extracted, "source": "gemini"}
-        except Exception as e:
-            print(f"Gemini OCR error: {e}")
 
-    # --- Mock response (no keys configured) ---
-    mock_text = "[OCR unavailable] Add GROQ_API_KEY or GEMINI_API_KEY to .env to enable board text extraction."
-    await manager.broadcast({"type": "board_note", "text": mock_text, "source": "mock"})
-    return {"text": mock_text, "source": "mock"}
+            client = gemini_client or genai.Client(api_key=settings.GEMINI_API_KEY)
+            gemini_image = PIL.Image.open(io.BytesIO(image_bytes))
+
+            # Cascade: try supported modern Gemini models
+            candidate_models = ["gemini-3.8-flash", "gemini-3.5-flash-lite", "gemini-3.1-flash-lite"]
+            prompt = (
+                "Extract all text visible on the classroom board in this image. "
+                "Preserve line breaks. Output ONLY the extracted text, nothing else."
+            )
+            for model_name in candidate_models:
+                try:
+                    response = client.models.generate_content(
+                        model=model_name,
+                        contents=[prompt, gemini_image],
+                    )
+                    if response and response.text:
+                        extracted_text = response.text.strip()
+                        ocr_source = "gemini"
+                        logger.info("Board OCR successfully completed using Google Gemini (%s).", model_name)
+                        break
+                except Exception as model_err:
+                    err_str = str(model_err).lower()
+                    err_type = type(model_err).__name__
+
+                    # 1. Authentication / Permission failures: fail fast without retrying remaining models
+                    if any(k in err_str for k in ["api_key_invalid", "unauthenticated", "401", "permission_denied", "forbidden", "not valid"]):
+                        logger.error(
+                            "Gemini authentication failed (%s): %s. Halting model cascade.",
+                            err_type,
+                            str(model_err)[:200]
+                        )
+                        break
+
+                    # 2. Project-wide quota / Rate-limit exhaustion: fail fast
+                    if any(k in err_str for k in ["resource_exhausted", "429", "quota", "rate limit"]):
+                        logger.error(
+                            "Gemini project quota/rate-limit exhausted (%s): %s. Halting model cascade.",
+                            err_type,
+                            str(model_err)[:200]
+                        )
+                        break
+
+                    # 3. Model-unavailable / 404 / transient error: proceed to next candidate in cascade
+                    logger.warning(
+                        "Gemini model %s unavailable (%s): %s. Proceeding to next candidate in cascade.",
+                        model_name,
+                        err_type,
+                        str(model_err)[:200]
+                    )
+                    continue
+
+        except Exception as e:
+            logger.error("Google Gemini Vision initialization failed (%s): %s", type(e).__name__, str(e)[:200])
+
+    if extracted_text and ocr_source:
+        await manager.broadcast({"type": "board_note", "text": extracted_text, "source": ocr_source})
+        return {"text": extracted_text, "source": ocr_source}
+
+    # If neither provider succeeded, return a meaningful HTTP error (no fake mock OCR)
+    logger.error("Board OCR failed: No functional vision provider (Groq or Gemini) is reachable.")
+    raise HTTPException(
+        status_code=503,
+        detail="Board OCR is currently unavailable. Ensure GROQ_API_KEY or GEMINI_API_KEY is configured with valid quotas."
+    )
 
 
 # ---------------------------------------------------------------------------

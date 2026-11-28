@@ -74,12 +74,172 @@ def test_parent_notification_validation(client):
     assert res_empty.json()["status"] == "skipped"
 
 
-def test_board_ocr_fallback(client):
-    # Provide a minimal mock JPEG byte payload
+def test_board_ocr_validation_unsupported_mime(client):
+    # Text file upload should be rejected with 415
+    dummy_text = io.BytesIO(b"Not an image")
+    files = {"file": ("notes.txt", dummy_text, "text/plain")}
+    res = client.post("/api/board-ocr", files=files)
+    assert res.status_code == 415
+    assert "Unsupported image format" in res.json()["detail"]
+
+
+def test_board_ocr_validation_empty_file(client):
+    # Empty file upload should be rejected with 400
+    empty_image = io.BytesIO(b"")
+    files = {"file": ("empty.jpg", empty_image, "image/jpeg")}
+    res = client.post("/api/board-ocr", files=files)
+    assert res.status_code == 400
+    assert "empty" in res.json()["detail"]
+
+
+def test_board_ocr_fallback_when_no_provider(client, monkeypatch):
+    # Ensure both providers are absent
+    monkeypatch.setattr("app.main.groq_client", None)
+    monkeypatch.setattr("app.main.settings.GEMINI_API_KEY", "")
+
     dummy_image = io.BytesIO(b"\xff\xd8\xff\xe0\x00\x10JFIF\x00\x01\x01\x01\x00`\x00`\x00\x00\xff\xdb\x00C\x00")
     files = {"file": ("blackboard.jpg", dummy_image, "image/jpeg")}
     res = client.post("/api/board-ocr", files=files)
+    assert res.status_code == 503
+    assert "currently unavailable" in res.json()["detail"]
+
+
+def test_board_ocr_with_gemini_fallback(client, monkeypatch):
+    # Groq unavailable, Gemini available via google-genai SDK
+    monkeypatch.setattr("app.main.groq_client", None)
+    monkeypatch.setattr("app.main.settings.GEMINI_API_KEY", "test-gemini-key")
+
+    from unittest.mock import MagicMock
+    mock_genai_client = MagicMock()
+    mock_response = MagicMock()
+    mock_response.text = "Photosynthesis equation: 6CO2 + 6H2O"
+    mock_genai_client.models.generate_content.return_value = mock_response
+
+    monkeypatch.setattr("app.main.gemini_client", mock_genai_client)
+
+    import PIL.Image
+    img = PIL.Image.new("RGB", (20, 20), color="white")
+    buf = io.BytesIO()
+    img.save(buf, format="JPEG")
+    dummy_image = io.BytesIO(buf.getvalue())
+
+    files = {"file": ("board.jpg", dummy_image, "image/jpeg")}
+    res = client.post("/api/board-ocr", files=files)
     assert res.status_code == 200
     data = res.json()
-    assert "text" in data
-    assert "source" in data
+    assert data["text"] == "Photosynthesis equation: 6CO2 + 6H2O"
+    assert data["source"] == "gemini"
+    # Ensure it starts with gemini-3.8-flash
+    first_call_model = mock_genai_client.models.generate_content.call_args_list[0][1]["model"]
+    assert first_call_model == "gemini-3.8-flash"
+
+
+def test_board_ocr_gemini_model_cascade_on_failure(client, monkeypatch):
+    # Groq unavailable, first model (gemini-3.8-flash) unavailable, second (gemini-3.5-flash-lite) succeeds
+    monkeypatch.setattr("app.main.groq_client", None)
+    monkeypatch.setattr("app.main.settings.GEMINI_API_KEY", "test-gemini-key")
+
+    from unittest.mock import MagicMock
+    mock_genai_client = MagicMock()
+    mock_response = MagicMock()
+    mock_response.text = "Newton's First Law: Law of Inertia"
+
+    # First model call raises model not found/retired, second succeeds
+    mock_genai_client.models.generate_content.side_effect = [
+        RuntimeError("404 Model gemini-3.8-flash not found or deprecated"),
+        mock_response,
+    ]
+
+    monkeypatch.setattr("app.main.gemini_client", mock_genai_client)
+
+    import PIL.Image
+    img = PIL.Image.new("RGB", (20, 20), color="white")
+    buf = io.BytesIO()
+    img.save(buf, format="JPEG")
+    dummy_image = io.BytesIO(buf.getvalue())
+
+    files = {"file": ("board.jpg", dummy_image, "image/jpeg")}
+    res = client.post("/api/board-ocr", files=files)
+    assert res.status_code == 200
+    data = res.json()
+    assert data["text"] == "Newton's First Law: Law of Inertia"
+    assert data["source"] == "gemini"
+    assert mock_genai_client.models.generate_content.call_count == 2
+    assert mock_genai_client.models.generate_content.call_args_list[0][1]["model"] == "gemini-3.8-flash"
+    assert mock_genai_client.models.generate_content.call_args_list[1][1]["model"] == "gemini-3.5-flash-lite"
+
+
+def test_board_ocr_gemini_auth_error_fails_fast(client, monkeypatch):
+    # Invalid API key / Auth failure must stop immediately without retrying other models
+    monkeypatch.setattr("app.main.groq_client", None)
+    monkeypatch.setattr("app.main.settings.GEMINI_API_KEY", "invalid-bad-key")
+
+    from unittest.mock import MagicMock
+    mock_genai_client = MagicMock()
+    mock_genai_client.models.generate_content.side_effect = Exception("401 API_KEY_INVALID: API key not valid")
+
+    monkeypatch.setattr("app.main.gemini_client", mock_genai_client)
+
+    import PIL.Image
+    img = PIL.Image.new("RGB", (20, 20), color="white")
+    buf = io.BytesIO()
+    img.save(buf, format="JPEG")
+    dummy_image = io.BytesIO(buf.getvalue())
+
+    files = {"file": ("board.jpg", dummy_image, "image/jpeg")}
+    res = client.post("/api/board-ocr", files=files)
+    assert res.status_code == 503
+    assert "currently unavailable" in res.json()["detail"]
+    # Verify it stopped after 1 call and did NOT retry all models
+    assert mock_genai_client.models.generate_content.call_count == 1
+
+
+def test_board_ocr_gemini_quota_error_handled_gracefully(client, monkeypatch):
+    # Project-wide quota exhaustion must stop immediately without retrying other models
+    monkeypatch.setattr("app.main.groq_client", None)
+    monkeypatch.setattr("app.main.settings.GEMINI_API_KEY", "test-gemini-key")
+
+    from unittest.mock import MagicMock
+    mock_genai_client = MagicMock()
+    mock_genai_client.models.generate_content.side_effect = Exception("429 RESOURCE_EXHAUSTED Quota exceeded")
+
+    monkeypatch.setattr("app.main.gemini_client", mock_genai_client)
+
+    import PIL.Image
+    img = PIL.Image.new("RGB", (20, 20), color="white")
+    buf = io.BytesIO()
+    img.save(buf, format="JPEG")
+    dummy_image = io.BytesIO(buf.getvalue())
+
+    files = {"file": ("board.jpg", dummy_image, "image/jpeg")}
+    res = client.post("/api/board-ocr", files=files)
+    assert res.status_code == 503
+    assert "currently unavailable" in res.json()["detail"]
+    # Verify it stopped after 1 call on project quota exhaustion
+    assert mock_genai_client.models.generate_content.call_count == 1
+
+
+def test_board_ocr_with_groq_primary(client, monkeypatch):
+    # Groq primary is active and succeeds
+    from unittest.mock import MagicMock
+    mock_groq = MagicMock()
+    mock_choice = MagicMock()
+    mock_choice.message.content = "E = mc^2 written on blackboard"
+    mock_res = MagicMock()
+    mock_res.choices = [mock_choice]
+    mock_groq.chat.completions.create.return_value = mock_res
+
+    monkeypatch.setattr("app.main.groq_client", mock_groq)
+
+    import PIL.Image
+    img = PIL.Image.new("RGB", (20, 20), color="white")
+    buf = io.BytesIO()
+    img.save(buf, format="JPEG")
+    dummy_image = io.BytesIO(buf.getvalue())
+
+    files = {"file": ("board.jpg", dummy_image, "image/jpeg")}
+    res = client.post("/api/board-ocr", files=files)
+    assert res.status_code == 200
+    data = res.json()
+    assert data["text"] == "E = mc^2 written on blackboard"
+    assert data["source"] == "groq"
