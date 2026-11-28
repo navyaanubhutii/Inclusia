@@ -3,6 +3,7 @@ Security & Authorization Test Suite for Inclusia.
 Tests authentication, token validation, student identity spoofing prevention,
 classroom isolation, and WebSocket authorization for teachers and students.
 """
+import uuid
 import pytest
 from fastapi.testclient import TestClient
 from starlette.websockets import WebSocketDisconnect
@@ -111,6 +112,8 @@ def auth_setup():
             "s2_token": s2_token,
             "c1_id": "c1_room",
             "c2_id": "c2_room",
+            "s1_id": s1.id,
+            "s2_id": s2.id,
             "s1_email": s1.email,
             "s2_email": s2.email,
         }
@@ -225,8 +228,8 @@ def test_student_submission_derives_identity_from_token(client, auth_setup):
     )
     assert sub_res.status_code == 201
     data = sub_res.json()
-    # Verified: server ignored the body's student_id and derived it from s1_token!
-    assert data["student_id"] == auth_setup["s1_email"]
+    # Verified: server ignored the body's spoofed student_id and derived it from s1_token!
+    assert data["student_id"] == str(auth_setup["s1_id"])
     assert data["student_name"] == "Student One"
 
 
@@ -235,16 +238,36 @@ def test_student_submission_derives_identity_from_token(client, auth_setup):
 # ===========================================================================
 
 def test_student_cannot_view_other_students_submissions(client, auth_setup):
-    # s1 views submissions in c1
+    # s1 views submissions in c1 - attempting to view s2's submissions via query params
     res = client.get(
-        f"/api/v1/classroom/{auth_setup['c1_id']}/submissions?student_id={auth_setup['s2_email']}",
+        f"/api/v1/classroom/{auth_setup['c1_id']}/submissions?student_id={auth_setup['s2_id']}",
         headers={"Authorization": f"Bearer {auth_setup['s1_token']}"},
     )
     assert res.status_code == 200
     submissions = res.json()
-    # All returned submissions MUST belong to s1, regardless of query param
+    # 1. Student can see their own submissions
+    # 2. All returned submissions MUST belong to s1 (database ID), regardless of query param
+    assert len(submissions) >= 1
     for sub in submissions:
-        assert sub["student_id"] == auth_setup["s1_email"]
+        assert sub["student_id"] in (str(auth_setup["s1_id"]), auth_setup["s1_email"])
+        assert sub["student_id"] not in (str(auth_setup["s2_id"]), auth_setup["s2_email"])
+
+    # 3. Existing teacher submission views continue working:
+    # Teacher 1 views submissions in classroom 1
+    t_res = client.get(
+        f"/api/v1/classroom/{auth_setup['c1_id']}/submissions",
+        headers={"Authorization": f"Bearer {auth_setup['t1_token']}"},
+    )
+    assert t_res.status_code == 200
+    assert len(t_res.json()) >= 1
+
+    # Teacher 1 filters by student ID
+    t_filtered = client.get(
+        f"/api/v1/classroom/{auth_setup['c1_id']}/submissions?student_id={auth_setup['s1_id']}",
+        headers={"Authorization": f"Bearer {auth_setup['t1_token']}"},
+    )
+    assert t_filtered.status_code == 200
+    assert len(t_filtered.json()) >= 1
 
 
 def test_student_cannot_access_unauthorized_classroom_submissions(client, auth_setup):
@@ -353,11 +376,12 @@ def test_student_ws_blocks_privileged_teacher_messages(client, auth_setup):
 # ===========================================================================
 
 def test_auth_registration_login_and_me(client):
+    unique_email = f"student_{uuid.uuid4().hex[:8]}@inclusia.edu"
     # Register new student
     reg_res = client.post(
         "/api/v1/auth/register",
         json={
-            "email": "new_student@inclusia.edu",
+            "email": unique_email,
             "password": "mypassword123",
             "name": "New Student",
             "role": "student",
@@ -367,12 +391,12 @@ def test_auth_registration_login_and_me(client):
     assert reg_res.status_code == 201
     reg_data = reg_res.json()
     assert "access_token" in reg_data
-    assert reg_data["user"]["email"] == "new_student@inclusia.edu"
+    assert reg_data["user"]["email"] == unique_email
 
     # Login
     login_res = client.post(
         "/api/v1/auth/login",
-        json={"email": "new_student@inclusia.edu", "password": "mypassword123"},
+        json={"email": unique_email, "password": "mypassword123"},
     )
     assert login_res.status_code == 200
     token = login_res.json()["access_token"]
@@ -380,13 +404,13 @@ def test_auth_registration_login_and_me(client):
     # Get /me
     me_res = client.get("/api/v1/auth/me", headers={"Authorization": f"Bearer {token}"})
     assert me_res.status_code == 200
-    assert me_res.json()["email"] == "new_student@inclusia.edu"
+    assert me_res.json()["email"] == unique_email
     assert me_res.json()["accessibility_mode"] == "blind"
 
     # Login with bad password
     bad_res = client.post(
         "/api/v1/auth/login",
-        json={"email": "new_student@inclusia.edu", "password": "wrong_password"},
+        json={"email": unique_email, "password": "wrong_password"},
     )
     assert bad_res.status_code == 401
 
@@ -424,7 +448,7 @@ def test_authorized_workflow_teacher_and_student(client, auth_setup):
     )
     assert sub_res.status_code == 201
     sub_id = sub_res.json()["id"]
-    assert sub_res.json()["student_id"] == auth_setup["s1_email"]
+    assert sub_res.json()["student_id"] == str(auth_setup["s1_id"])
 
     # 4. Teacher 1 grades and provides feedback
     grade_res = client.post(
@@ -446,3 +470,59 @@ def test_authorized_workflow_teacher_and_student(client, auth_setup):
     assert len(matched) == 1
     assert matched[0]["grade"] == "A+"
     assert matched[0]["feedback"] == "Accurate description!"
+
+
+def test_ws_ticket_generation_and_single_use(client, auth_setup):
+    """
+    Test short-lived, single-use WebSocket ticket pattern:
+    1. Unauthenticated ticket request returns 401.
+    2. Authenticated teacher requests ticket -> 200 with ticket and expires_in.
+    3. Teacher connects to WS using ticket -> succeeds.
+    4. Immediate reconnection using the SAME ticket fails (single-use enforced).
+    5. Ticket generated for classroom 1 cannot be used for classroom 2.
+    """
+    # 1. Unauthenticated request
+    unauth_res = client.post("/api/v1/auth/ws-ticket")
+    assert unauth_res.status_code == 401
+
+    # 2. Authenticated teacher ticket
+    t_res = client.post(
+        f"/api/v1/auth/ws-ticket?classroom_id={auth_setup['c1_id']}",
+        headers={"Authorization": f"Bearer {auth_setup['t1_token']}"},
+    )
+    assert t_res.status_code == 200
+    t_data = t_res.json()
+    assert "ticket" in t_data
+    ticket = t_data["ticket"]
+    assert t_data["expires_in"] == 60
+
+    # 3. Connect teacher WS using ticket -> succeeds
+    with client.websocket_connect(f"/ws/teacher/{auth_setup['c1_id']}?ticket={ticket}") as ws:
+        ws.send_text('{"type": "teacher_message", "text": "Testing ticket auth"}')
+
+    # 4. Attempt to reuse the SAME ticket -> rejected because it was consumed (single-use)
+    with pytest.raises(WebSocketDisconnect) as exc:
+        with client.websocket_connect(f"/ws/teacher/{auth_setup['c1_id']}?ticket={ticket}"):
+            pass
+    assert exc.value.code == 1008
+
+    # 5. Ticket bound to classroom 1 rejected if used for classroom 2
+    c1_ticket_res = client.post(
+        f"/api/v1/auth/ws-ticket?classroom_id={auth_setup['c1_id']}",
+        headers={"Authorization": f"Bearer {auth_setup['t1_token']}"},
+    )
+    c1_ticket = c1_ticket_res.json()["ticket"]
+    with pytest.raises(WebSocketDisconnect) as exc:
+        with client.websocket_connect(f"/ws/teacher/{auth_setup['c2_id']}?ticket={c1_ticket}"):
+            pass
+    assert exc.value.code == 1008
+
+    # 6. Student connects with student ticket
+    s_ticket_res = client.post(
+        f"/api/v1/auth/ws-ticket?classroom_id={auth_setup['c1_id']}",
+        headers={"Authorization": f"Bearer {auth_setup['s1_token']}"},
+    )
+    assert s_ticket_res.status_code == 200
+    s_ticket = s_ticket_res.json()["ticket"]
+    with client.websocket_connect(f"/ws/student/blind?classroom_id={auth_setup['c1_id']}&ticket={s_ticket}") as ws:
+        ws.send_text('{"type": "student_response", "text": "Ticket worked!"}')

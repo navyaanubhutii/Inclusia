@@ -121,4 +121,29 @@ export const authApi = {
   logout: (): void => {
     clearAuthSession();
   },
+
+  getWsTicket: async (classroomId?: string): Promise<string | null> => {
+    return getWsTicket(classroomId);
+  },
 };
+
+export async function getWsTicket(classroomId?: string): Promise<string | null> {
+  const token = getAuthToken();
+  if (!token) return null;
+  try {
+    const url = classroomId
+      ? `${API_BASE}/auth/ws-ticket?classroom_id=${encodeURIComponent(classroomId)}`
+      : `${API_BASE}/auth/ws-ticket`;
+    const res = await fetch(url, {
+      method: 'POST',
+      headers: {
+        Authorization: `Bearer ${token}`,
+      },
+    });
+    if (!res.ok) return null;
+    const data = await res.json();
+    return data.ticket || null;
+  } catch {
+    return null;
+  }
+}

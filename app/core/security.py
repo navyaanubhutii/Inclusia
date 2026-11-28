@@ -89,3 +89,41 @@ def decode_access_token(token: str) -> Optional[Dict[str, Any]]:
             pass
 
     return None
+
+
+# ---------------------------------------------------------------------------
+# Short-lived, single-use WebSocket tickets
+# Prevents exposure of long-lived JWTs in WebSocket query URLs or server logs
+# ---------------------------------------------------------------------------
+_ws_tickets: Dict[str, Dict[str, Any]] = {}
+
+
+def create_ws_ticket(user_id: int, role: str, classroom_id: Optional[str] = None, ttl_seconds: int = 60) -> str:
+    """Generate a short-lived (default 60s), single-use WebSocket ticket."""
+    now = datetime.now(timezone.utc).timestamp()
+    # Housekeeping: prune expired tickets
+    expired = [k for k, v in _ws_tickets.items() if v["expires_at"] < now]
+    for k in expired:
+        _ws_tickets.pop(k, None)
+
+    ticket = secrets.token_urlsafe(32)
+    _ws_tickets[ticket] = {
+        "user_id": user_id,
+        "role": role,
+        "classroom_id": classroom_id,
+        "expires_at": now + ttl_seconds,
+    }
+    return ticket
+
+
+def consume_ws_ticket(ticket: str) -> Optional[Dict[str, Any]]:
+    """Validate and immediately consume (single-use) a WebSocket ticket."""
+    if not ticket:
+        return None
+    now = datetime.now(timezone.utc).timestamp()
+    data = _ws_tickets.pop(ticket, None)
+    if not data:
+        return None
+    if data["expires_at"] < now:
+        return None
+    return data

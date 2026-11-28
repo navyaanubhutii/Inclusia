@@ -202,6 +202,9 @@ export const LandingPage: React.FC = () => {
 
   const selectMode = (mode: 'blind' | 'deaf') => {
     tts.stop();
+    if (mode === 'blind') {
+      tts.unlockAudio();
+    }
     setStoredMode(mode);
     navigate(mode === 'blind' ? '/blind' : '/deaf');
   };

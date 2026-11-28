@@ -1,26 +1,30 @@
 /**
- * Braille chord → character mapping for the virtual Perkins keyboard.
- * Dot positions: S=1, D=2, F=3, J=4, K=5, L=6
- * Keys are sorted bitmasks (6-bit): bit0=dot1, bit1=dot2, bit2=dot3, bit3=dot4, bit4=dot5, bit5=dot6
+ * Braille chord -> character mapping for the virtual Perkins keyboard.
+ * Physical keys mapping:
+ * - Left Hand: S (Dot 3), D (Dot 2), F (Dot 1)
+ * - Right Hand: J (Dot 4), K (Dot 5), L (Dot 6)
+ *
+ * Keys are sorted bitmasks (6-bit):
+ * bit0=dot1, bit1=dot2, bit2=dot3, bit3=dot4, bit4=dot5, bit5=dot6
  *
  * Grade 1 English Braille (Unified English Braille, Grade 1 subset)
  */
 
 export const KEY_TO_DOT: Record<string, number> = {
-  s: 1,  // dot 1
-  d: 2,  // dot 2
-  f: 3,  // dot 3
-  j: 4,  // dot 4
-  k: 5,  // dot 5
-  l: 6,  // dot 6
+  s: 3,  // Dot 3 (Ring finger)
+  d: 2,  // Dot 2 (Middle finger)
+  f: 1,  // Dot 1 (Index finger)
+  j: 4,  // Dot 4 (Index finger)
+  k: 5,  // Dot 5 (Middle finger)
+  l: 6,  // Dot 6 (Ring finger)
 };
 
-/** Convert an array of active dot numbers to a bitmask */
+/** Convert an array of active dot numbers (1-6) to a 6-bit bitmask */
 export function dotsToBitmask(dots: number[]): number {
   return dots.reduce((mask, dot) => mask | (1 << (dot - 1)), 0);
 }
 
-/** Sorted set of pressed key chars → bitmask */
+/** Sorted set of pressed key chars -> bitmask */
 export function keysToBitmask(keys: Set<string>): number {
   const dots: number[] = [];
   for (const key of keys) {
@@ -35,7 +39,7 @@ export function keysToBitmask(keys: Set<string>): number {
  * Keys are 6-bit bitmasks (dots 1-6, lsb=dot1).
  */
 export const BRAILLE_MAP: Record<number, string> = {
-  // Single dots
+  // Letters A-Z
   0b000001: 'a',  // dot 1
   0b000011: 'b',  // dots 1,2
   0b001001: 'c',  // dots 1,4
@@ -62,15 +66,17 @@ export const BRAILLE_MAP: Record<number, string> = {
   0b101101: 'x',  // dots 1,3,4,6
   0b111101: 'y',  // dots 1,3,4,5,6
   0b110101: 'z',  // dots 1,3,5,6
-  // Punctuation
-  0b000010: ',',  // dot 2
-  0b000110: ';',  // dots 2,3
-  0b100010: ':',  // dots 2,6
-  0b100110: '.',  // dots 2,3,6
-  0b011000: '!',  // dots 4,5
-  0b001100: '?',  // dots 3,4 — approximate
-  0b010000: "'",  // dot 5
-  0b100000: '-',  // dot 6
+
+  // Punctuation (UEB Grade 1)
+  0b000010: ',',  // dot 2 (comma)
+  0b000110: ';',  // dots 2,3 (semicolon)
+  0b010010: ':',  // dots 2,5 (colon)
+  0b110010: '.',  // dots 2,5,6 (period)
+  0b010110: '!',  // dots 2,3,5 (exclamation)
+  0b100110: '?',  // dots 2,3,6 (question mark)
+  0b000100: "'",  // dot 3 (apostrophe)
+  0b100100: '-',  // dots 3,6 (hyphen)
+
   // Space = no dots = 0b000000
   0b000000: ' ',
 };

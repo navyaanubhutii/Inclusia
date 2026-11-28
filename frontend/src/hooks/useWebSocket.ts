@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, useCallback } from 'react';
-import { getAuthToken } from '@/services/authApi';
+import { getAuthToken, getWsTicket } from '@/services/authApi';
 
 export interface ClassroomWSMessage {
   type: 'board_note' | 'speech_input' | 'broadcast' | 'teacher_message' | 'student_response';
@@ -15,7 +15,7 @@ export function useWebSocket(mode: 'blind' | 'deaf' | 'teacher', classroomId = '
   const wsRef = useRef<WebSocket | null>(null);
   const reconnectTimeoutRef = useRef<number | null>(null);
 
-  const connect = useCallback(() => {
+  const connect = useCallback(async () => {
     const token = getAuthToken();
     if (!token) {
       // Defer connection until user has authenticated
@@ -32,9 +32,15 @@ export function useWebSocket(mode: 'blind' | 'deaf' | 'teacher', classroomId = '
       wsBase = `${isHttps ? 'wss:' : 'ws:'}//${loc.hostname}:8000`;
     }
 
+    // Obtain short-lived single-use ticket over HTTPS (avoids exposing JWT in URL / server logs)
+    const ticket = await getWsTicket(classroomId);
+    const authQuery = ticket
+      ? `ticket=${encodeURIComponent(ticket)}`
+      : `token=${encodeURIComponent(token)}`;
+
     const endpoint = mode === 'teacher'
-      ? `/ws/teacher/${encodeURIComponent(classroomId)}?token=${encodeURIComponent(token)}`
-      : `/ws/student/${encodeURIComponent(mode)}?classroom_id=${encodeURIComponent(classroomId)}&token=${encodeURIComponent(token)}`;
+      ? `/ws/teacher/${encodeURIComponent(classroomId)}?${authQuery}`
+      : `/ws/student/${encodeURIComponent(mode)}?classroom_id=${encodeURIComponent(classroomId)}&${authQuery}`;
 
     const url = `${wsBase.replace(/\/+$/, '')}${endpoint}`;
 

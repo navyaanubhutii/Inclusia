@@ -131,10 +131,10 @@ def submit_assignment(
     if not assignment:
         raise HTTPException(status_code=404, detail="Assignment not found in this classroom.")
 
-    # Secure identity derivation: always use authenticated student's identity
+    # Secure identity derivation: always use authenticated student's canonical database ID
     submission = AssignmentSubmission(
         assignment_id=assignment_id,
-        student_id=student.email,  # Verified server-side identity
+        student_id=str(student.id),  # Canonical database user ID
         student_name=student.name,  # Verified server-side name
         accessibility_mode=body.accessibility_mode or student.accessibility_mode,
         content=body.content,
@@ -200,6 +200,9 @@ def get_student_submissions(
             (AssignmentSubmission.student_id == str(user.id))
         )
     elif student_id:
-        query = query.filter(AssignmentSubmission.student_id == student_id)
+        query = query.filter(
+            (AssignmentSubmission.student_id == str(student_id)) |
+            (AssignmentSubmission.student_id == student_id)
+        )
 
     return query.order_by(AssignmentSubmission.submitted_at.desc()).all()

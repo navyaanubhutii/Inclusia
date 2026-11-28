@@ -2,12 +2,12 @@
 Authentication and identity endpoints for teachers and students.
 Provides registration, login with JWT issuance, profile retrieval, and classroom enrollment.
 """
-from typing import List
-from fastapi import APIRouter, Depends, HTTPException, status
+from typing import List, Optional
+from fastapi import APIRouter, Depends, HTTPException, Query, status
 from sqlalchemy.orm import Session
 
 from app.api.deps import get_db, get_current_user, require_teacher
-from app.core.security import get_password_hash, verify_password, create_access_token
+from app.core.security import get_password_hash, verify_password, create_access_token, create_ws_ticket
 from app.models.user import User, Classroom, ClassroomEnrollment
 from app.schemas.auth import (
     UserRegister,
@@ -17,6 +17,7 @@ from app.schemas.auth import (
     ClassroomCreate,
     ClassroomOut,
     EnrollmentCreate,
+    WSTicketResponse,
 )
 
 router = APIRouter()
@@ -182,3 +183,21 @@ def enroll_student(
         db.commit()
 
     return {"status": "enrolled", "classroom_id": classroom.id, "student_id": student.id}
+
+
+@router.post("/ws-ticket", response_model=WSTicketResponse, status_code=200)
+def issue_ws_ticket(
+    classroom_id: Optional[str] = Query(None),
+    current_user: User = Depends(get_current_user),
+):
+    """
+    Generate a short-lived (60s), single-use WebSocket ticket over HTTPS.
+    Avoids passing long-lived JWTs in WebSocket connection query URLs or server logs.
+    """
+    ticket = create_ws_ticket(
+        user_id=current_user.id,
+        role=current_user.role,
+        classroom_id=classroom_id,
+        ttl_seconds=60,
+    )
+    return {"ticket": ticket, "expires_in": 60}

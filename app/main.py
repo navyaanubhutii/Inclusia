@@ -11,7 +11,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 from app.core.config import settings
 from app.core.database import init_db, SessionLocal
-from app.core.security import decode_access_token
+from app.core.security import decode_access_token, consume_ws_ticket
 from app.models.user import User, Classroom, ClassroomEnrollment
 from app.api.v1.api import api_router
 
@@ -167,22 +167,41 @@ def get_config():
     })
 
 
-def authenticate_ws_user(token: Optional[str], db) -> Optional[User]:
-    """Helper to validate JWT token for WebSocket handshakes."""
-    if not token:
-        return None
-    payload = decode_access_token(token)
-    if not payload:
-        return None
-    sub = payload.get("sub")
-    if not sub:
-        return None
-    user = None
-    if isinstance(sub, int) or (isinstance(sub, str) and sub.isdigit()):
-        user = db.query(User).filter(User.id == int(sub), User.is_active == True).first()
-    if not user:
-        user = db.query(User).filter(User.email == str(sub), User.is_active == True).first()
-    return user
+def authenticate_ws_user(
+    ticket: Optional[str],
+    token: Optional[str],
+    db,
+    expected_classroom_id: Optional[str] = None,
+) -> Optional[User]:
+    """
+    Helper to validate WebSocket credentials.
+    Supports short-lived, single-use tickets (preferred, avoids query-string token leaks)
+    as well as signed JWT tokens.
+    """
+    if ticket:
+        ticket_data = consume_ws_ticket(ticket)
+        if not ticket_data:
+            return None
+        bound_cls = ticket_data.get("classroom_id")
+        if bound_cls and expected_classroom_id and bound_cls != expected_classroom_id:
+            return None
+        return db.query(User).filter(User.id == ticket_data["user_id"], User.is_active == True).first()
+
+    if token:
+        payload = decode_access_token(token)
+        if not payload:
+            return None
+        sub = payload.get("sub")
+        if not sub:
+            return None
+        user = None
+        if isinstance(sub, int) or (isinstance(sub, str) and sub.isdigit()):
+            user = db.query(User).filter(User.id == int(sub), User.is_active == True).first()
+        if not user:
+            user = db.query(User).filter(User.email == str(sub), User.is_active == True).first()
+        return user
+
+    return None
 
 
 ALLOWED_STUDENT_MESSAGE_TYPES = {"student_response", "question", "hand_raise", "chat"}
@@ -196,15 +215,17 @@ async def websocket_endpoint(
     websocket: WebSocket,
     mode: str,
     classroom_id: str = "main_classroom",
+    ticket: Optional[str] = Query(None),
     token: Optional[str] = Query(None),
 ):
     """
     Authenticated WebSocket endpoint for students.
-    Validates token, verifies classroom enrollment, blocks teacher impersonation,
+    Supports short-lived, single-use tickets as well as tokens.
+    Verifies classroom enrollment, blocks teacher impersonation,
     and enforces server-verified identity on all outbound broadcasts.
     """
     with SessionLocal() as db:
-        user = authenticate_ws_user(token, db)
+        user = authenticate_ws_user(ticket, token, db, expected_classroom_id=classroom_id)
         if not user:
             await websocket.close(code=1008, reason="Authentication required")
             return
@@ -267,14 +288,16 @@ async def websocket_endpoint(
 async def teacher_websocket_endpoint(
     websocket: WebSocket,
     classroom_id: str,
+    ticket: Optional[str] = Query(None),
     token: Optional[str] = Query(None),
 ):
     """
     Authenticated Teacher WebSocket.
-    Requires validated teacher token and verified classroom assignment.
+    Supports short-lived, single-use ticket (preferred) or validated teacher token.
+    Enforces verified classroom ownership.
     """
     with SessionLocal() as db:
-        user = authenticate_ws_user(token, db)
+        user = authenticate_ws_user(ticket, token, db, expected_classroom_id=classroom_id)
         if not user:
             await websocket.close(code=1008, reason="Authentication required")
             return

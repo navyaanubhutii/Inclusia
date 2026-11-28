@@ -48,3 +48,8 @@ class ClassroomOut(BaseModel):
 class EnrollmentCreate(BaseModel):
     student_email: str
     classroom_id: str
+
+
+class WSTicketResponse(BaseModel):
+    ticket: str
+    expires_in: int = 60
