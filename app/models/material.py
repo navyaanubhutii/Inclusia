@@ -10,6 +10,7 @@ class TeacherMaterial(Base):
     __tablename__ = "teacher_materials"
 
     id = Column(Integer, primary_key=True, index=True)
+    classroom_id = Column(String(100), default="main_classroom", nullable=False, index=True)
     lesson_id = Column(Integer, ForeignKey("lessons.id", ondelete="CASCADE"), nullable=True, index=True)
     title = Column(String(255), nullable=False)
     material_type = Column(

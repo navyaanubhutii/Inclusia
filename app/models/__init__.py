@@ -10,6 +10,7 @@ from app.models.lesson import Lesson, LessonBlindAdaptation, LessonDeafAdaptatio
 from app.models.announcement import ClassroomAnnouncement
 from app.models.material import TeacherMaterial
 from app.models.progress import StudentProgress
+from app.models.assignment import Assignment, AssignmentSubmission
 
 __all__ = [
     "Base",
@@ -24,4 +25,6 @@ __all__ = [
     "ClassroomAnnouncement",
     "TeacherMaterial",
     "StudentProgress",
+    "Assignment",
+    "AssignmentSubmission",
 ]

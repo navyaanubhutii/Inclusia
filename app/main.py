@@ -36,26 +36,54 @@ if settings.GEMINI_API_KEY:
 
 
 # ---------------------------------------------------------------------------
-# WebSocket connection manager
+# WebSocket connection manager (classroom-scoped)
+# NOTE: In-memory only — single Render worker. For multi-instance scale-out,
+#       replace with a Redis pub/sub backend.
 # ---------------------------------------------------------------------------
 class ConnectionManager:
     def __init__(self):
-        self.active_connections: list[WebSocket] = []
+        # {classroom_id: {mode: [WebSocket, ...]}}
+        self.rooms: dict[str, dict[str, list[WebSocket]]] = {}
 
-    async def accept(self, websocket: WebSocket):
+    def _room(self, classroom_id: str, mode: str) -> list[WebSocket]:
+        return self.rooms.setdefault(classroom_id, {}).setdefault(mode, [])
+
+    async def accept(self, websocket: WebSocket, classroom_id: str, mode: str):
         await websocket.accept()
-        self.active_connections.append(websocket)
+        self._room(classroom_id, mode).append(websocket)
 
-    def disconnect(self, websocket: WebSocket):
-        if websocket in self.active_connections:
-            self.active_connections.remove(websocket)
+    def disconnect(self, websocket: WebSocket, classroom_id: str, mode: str):
+        bucket = self._room(classroom_id, mode)
+        if websocket in bucket:
+            bucket.remove(websocket)
+
+    async def broadcast_to_classroom(self, classroom_id: str, message: dict, exclude_modes: list[str] | None = None):
+        """Broadcast to all connections in a classroom, optionally skipping some modes."""
+        for mode, connections in list(self.rooms.get(classroom_id, {}).items()):
+            if exclude_modes and mode in exclude_modes:
+                continue
+            for ws in list(connections):
+                try:
+                    await ws.send_text(json.dumps(message))
+                except Exception as e:
+                    print(f"WS broadcast error [{classroom_id}/{mode}]: {e}")
+
+    async def broadcast_to_mode(self, classroom_id: str, mode: str, message: dict):
+        """Broadcast only to a specific mode within a classroom."""
+        for ws in list(self._room(classroom_id, mode)):
+            try:
+                await ws.send_text(json.dumps(message))
+            except Exception as e:
+                print(f"WS mode broadcast error [{classroom_id}/{mode}]: {e}")
+
+    async def broadcast_all(self, message: dict):
+        """Broadcast to every connected socket across all classrooms (admin use)."""
+        for classroom_id in list(self.rooms):
+            await self.broadcast_to_classroom(classroom_id, message)
 
     async def broadcast(self, message: dict):
-        for connection in list(self.active_connections):
-            try:
-                await connection.send_text(json.dumps(message))
-            except Exception as e:
-                print(f"WebSocket broadcast error: {e}")
+        """Alias for broadcast_all to preserve backward compatibility."""
+        await self.broadcast_all(message)
 
 
 manager = ConnectionManager()
@@ -110,7 +138,10 @@ def root_summary():
             "announcements": f"{settings.API_V1_PREFIX}/announcements",
             "blind_announcements": f"{settings.API_V1_PREFIX}/announcements/blind",
             "deaf_announcements": f"{settings.API_V1_PREFIX}/announcements/deaf",
-            "websocket": "/ws/student/{mode}",
+            "websocket": "/ws/student/{mode}?classroom_id={classroom_id}",
+            "teacher_websocket": "/ws/teacher/{classroom_id}",
+            "teacher_dashboard": f"{settings.API_V1_PREFIX}/teacher/dashboard",
+            "classroom_feed": f"{settings.API_V1_PREFIX}/classroom/{{classroom_id}}/feed",
             "config": "/config",
             "simplify": "/api/simplify",
             "summarise": "/api/summarise",
@@ -138,24 +169,59 @@ def get_config():
 # WebSocket — real-time broadcast to blind/deaf student clients
 # ---------------------------------------------------------------------------
 @app.websocket("/ws/student/{mode}")
-async def websocket_endpoint(websocket: WebSocket, mode: str):
+async def websocket_endpoint(
+    websocket: WebSocket,
+    mode: str,
+    classroom_id: str = "main_classroom",
+):
     """
     WebSocket endpoint for real-time classroom broadcast.
-    mode: 'blind' | 'deaf' | 'teacher'
-    Message types: board_note, speech_input, broadcast
+    mode: 'blind' | 'deaf' | 'universal'
+    Query param: classroom_id (default: 'main_classroom')
+    Message types: board_note, speech_input, broadcast, new_assignment, new_material, teacher_message
     """
-    await manager.accept(websocket)
+    await manager.accept(websocket, classroom_id, mode)
     try:
         while True:
             data = await websocket.receive_text()
             try:
                 msg = json.loads(data)
                 msg["sender_mode"] = mode
-                await manager.broadcast(msg)
+                msg["classroom_id"] = classroom_id
+                await manager.broadcast_to_classroom(classroom_id, msg)
             except json.JSONDecodeError:
-                await manager.broadcast({"type": "broadcast", "text": data, "sender_mode": mode})
+                await manager.broadcast_to_classroom(
+                    classroom_id,
+                    {"type": "broadcast", "text": data, "sender_mode": mode, "classroom_id": classroom_id},
+                )
     except WebSocketDisconnect:
-        manager.disconnect(websocket)
+        manager.disconnect(websocket, classroom_id, mode)
+
+
+@app.websocket("/ws/teacher/{classroom_id}")
+async def teacher_websocket_endpoint(websocket: WebSocket, classroom_id: str):
+    """
+    Teacher WebSocket — connects as 'teacher' mode; can broadcast to all students.
+    Messages sent here are delivered to all student modes in the same classroom.
+    """
+    await manager.accept(websocket, classroom_id, "teacher")
+    try:
+        while True:
+            data = await websocket.receive_text()
+            try:
+                msg = json.loads(data)
+                msg["sender_mode"] = "teacher"
+                msg["classroom_id"] = classroom_id
+                # Broadcast to students (all modes except teacher)
+                await manager.broadcast_to_classroom(classroom_id, msg, exclude_modes=["teacher"])
+            except json.JSONDecodeError:
+                await manager.broadcast_to_classroom(
+                    classroom_id,
+                    {"type": "teacher_message", "text": data, "classroom_id": classroom_id},
+                    exclude_modes=["teacher"],
+                )
+    except WebSocketDisconnect:
+        manager.disconnect(websocket, classroom_id, "teacher")
 
 
 # ---------------------------------------------------------------------------

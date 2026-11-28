@@ -36,6 +36,7 @@ class Settings(BaseSettings):
     TAVILY_API_KEY: str = Field(default="", description="Tavily search API key (backend-only, never exposed)")
     N8N_WEBHOOK_URL: str = Field(default="", description="n8n webhook URL for parent notifications")
     NOTIFY_EMAIL: str = Field(default="", description="Default recipient email for parent notifications")
+    TEACHER_SECRET_KEY: str = Field(default="", description="Secret token for teacher-only endpoints (X-Teacher-Token header)")
 
     ALLOWED_ORIGINS: Union[str, List[str]] = Field(
         default=[

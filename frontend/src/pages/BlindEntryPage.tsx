@@ -4,6 +4,7 @@ import { SkipLink } from '@/components/SkipLink';
 import { LiveAnnouncer } from '@/components/LiveAnnouncer';
 import { StatusBadge } from '@/components/StatusBadge';
 import { BrailleKeyboard } from '@/components/BrailleKeyboard';
+import { ClassroomFeed } from '@/components/ClassroomFeed';
 import { tts } from '@/utils/tts';
 import { useWebSocket } from '@/hooks/useWebSocket';
 import {
@@ -609,6 +610,9 @@ export const BlindEntryPage: React.FC = () => {
             </div>
           )}
         </section>
+
+        {/* Classroom Feed */}
+        <ClassroomFeed mode="blind" />
 
         {/* Parent Notification Bar */}
         <section className="p-6 bg-ink-900 border border-ink-800 rounded-2xl space-y-3">

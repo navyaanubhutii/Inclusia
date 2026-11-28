@@ -31,3 +31,13 @@ def init_db() -> None:
     """Initialize database tables after registering all ORM models with Base.metadata."""
     import app.models  # noqa: F401 - ensures all models are imported and registered on Base.metadata
     Base.metadata.create_all(bind=engine)
+
+    # Safe, idempotent schema migration for existing Neon PostgreSQL tables
+    from sqlalchemy import text
+    try:
+        with engine.begin() as conn:
+            conn.execute(
+                text("ALTER TABLE teacher_materials ADD COLUMN IF NOT EXISTS classroom_id VARCHAR(100) DEFAULT 'main_classroom';")
+            )
+    except Exception as e:
+        print(f"Database migration note (safe): {e}")

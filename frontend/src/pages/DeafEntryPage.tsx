@@ -2,6 +2,7 @@ import React, { useEffect, useState, useRef, useCallback } from 'react';
 import { ModeSwitcher } from '@/components/ModeSwitcher';
 import { SkipLink } from '@/components/SkipLink';
 import { StatusBadge } from '@/components/StatusBadge';
+import { ClassroomFeed } from '@/components/ClassroomFeed';
 import { useWebSocket } from '@/hooks/useWebSocket';
 import { useSpeechRecognition } from '@/hooks/useSpeechRecognition';
 import { processSentenceToISL, ISLProcessedSentence } from '@/utils/islEngine';
@@ -686,6 +687,11 @@ export const DeafEntryPage: React.FC = () => {
           </div>
         )}
       </main>
+
+      {/* Classroom Feed */}
+      <div className="max-w-4xl mx-auto px-6 pb-8">
+        <ClassroomFeed mode="deaf" />
+      </div>
 
       {/* Footer */}
       <footer className="border-t border-teal-100 bg-white py-4 px-6 text-center text-xs text-ink-500">
