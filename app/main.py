@@ -158,12 +158,11 @@ def root_summary():
 # ---------------------------------------------------------------------------
 @app.get("/config", tags=["Config"])
 def get_config():
-    """Expose public Supabase credentials and n8n webhook URL to frontend.
-    Service key and Tavily API key are NEVER included."""
+    """Expose public Supabase credentials to frontend.
+    Service key, Tavily API key, and N8N webhook URL are NEVER included."""
     return JSONResponse({
         "supabaseUrl": settings.SUPABASE_URL,
         "supabaseAnonKey": settings.SUPABASE_ANON_KEY,
-        "n8nWebhookUrl": settings.N8N_WEBHOOK_URL,
     })
 
 

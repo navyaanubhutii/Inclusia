@@ -20,7 +20,6 @@ import {
   getHealth,
   uploadBoardImage,
   summariseLesson,
-  notifyParents,
 } from '@/services/api';
 import {
   BlindAnnouncementView,
@@ -36,7 +35,6 @@ import {
   Bell,
   Camera,
   FileText,
-  Mail,
   Radio,
   Sparkles,
   Headphones,
@@ -68,10 +66,6 @@ export const BlindEntryPage: React.FC = () => {
   // Lesson summary state
   const [sessionSummary, setSessionSummary] = useState<string>('');
   const [isSummarising, setIsSummarising] = useState<boolean>(false);
-
-  // Parent notification state
-  const [parentEmail, setParentEmail] = useState<string>('');
-  const [notifyStatus, setNotifyStatus] = useState<string | null>(null);
 
   // WebSocket real-time broadcast listener
   const { isConnected: wsConnected, lastMessage } = useWebSocket('blind');
@@ -413,34 +407,6 @@ export const BlindEntryPage: React.FC = () => {
       speakText('Failed to generate summary.');
     } finally {
       setIsSummarising(false);
-    }
-  };
-
-  // Parent notification handler
-  const handleNotifyParent = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!parentEmail.trim()) {
-      speakText('Please enter a parent email address.');
-      return;
-    }
-
-    const message =
-      sessionSummary ||
-      `Student session complete. Braille notes: ${brailleBuffer || 'Completed standard classroom modules.'}`;
-
-    setNotifyStatus('Sending...');
-    try {
-      const res = await notifyParents(parentEmail.trim(), message, 'Aarav (Blind Mode)');
-      if (res.status === 'sent') {
-        setNotifyStatus('Sent successfully!');
-        speakText('Classroom progress update sent to parent email successfully.');
-      } else {
-        setNotifyStatus(`Notification ${res.status}`);
-        speakText(`Notification status: ${res.status}`);
-      }
-    } catch {
-      setNotifyStatus('Failed to send');
-      speakText('Could not send notification. Please check connection.');
     }
   };
 
@@ -843,30 +809,6 @@ export const BlindEntryPage: React.FC = () => {
 
         {/* Classroom Feed (Announcements & Assignments) */}
         <ClassroomFeed mode="blind" />
-
-        {/* Parent Notification Bar */}
-        <section className="p-6 bg-ink-900 border border-ink-800 rounded-2xl space-y-3">
-          <div className="flex items-center gap-2">
-            <Mail className="w-5 h-5 text-indigo-400" />
-            <h3 className="text-sm font-bold text-white">Parent Progress Dispatch</h3>
-          </div>
-          <form onSubmit={handleNotifyParent} className="flex flex-wrap gap-2">
-            <input
-              type="email"
-              value={parentEmail}
-              onChange={(e) => setParentEmail(e.target.value)}
-              placeholder="Enter parent email address..."
-              className="flex-1 px-4 py-2 bg-ink-950 border border-ink-800 rounded-lg text-xs text-white focus:outline-none focus:border-indigo-500"
-            />
-            <button
-              type="submit"
-              className="px-4 py-2 bg-indigo-600 hover:bg-indigo-500 text-white rounded-lg text-xs font-bold cursor-pointer"
-            >
-              Send Classroom Progress Update
-            </button>
-          </form>
-          {notifyStatus && <p className="text-xs text-indigo-300">{notifyStatus}</p>}
-        </section>
       </main>
 
       {/* Footer */}

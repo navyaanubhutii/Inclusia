@@ -526,3 +526,226 @@ def test_ws_ticket_generation_and_single_use(client, auth_setup):
     s_ticket = s_ticket_res.json()["ticket"]
     with client.websocket_connect(f"/ws/student/blind?classroom_id={auth_setup['c1_id']}&ticket={s_ticket}") as ws:
         ws.send_text('{"type": "student_response", "text": "Ticket worked!"}')
+
+
+def test_teacher_file_upload_validation(client, auth_setup):
+    """Test file upload validation (unsupported MIME, empty file, and valid upload)."""
+    headers = {"Authorization": f"Bearer {auth_setup['t1_token']}"}
+
+    # 1. Unsupported MIME type
+    bad_file = ("script.exe", b"malicious binary", "application/x-msdownload")
+    res = client.post(
+        "/api/v1/teacher/materials/upload",
+        data={"title": "Malicious", "classroom_id": auth_setup["c1_id"]},
+        files={"file": bad_file},
+        headers=headers,
+    )
+    assert res.status_code == 415
+
+    # 2. Empty file
+    empty_file = ("notes.pdf", b"", "application/pdf")
+    res = client.post(
+        "/api/v1/teacher/materials/upload",
+        data={"title": "Empty PDF", "classroom_id": auth_setup["c1_id"]},
+        files={"file": empty_file},
+        headers=headers,
+    )
+    assert res.status_code == 400
+
+    # 3. Valid PDF upload
+    valid_pdf = ("notes.pdf", b"%PDF-1.4 sample content", "application/pdf")
+    res = client.post(
+        "/api/v1/teacher/materials/upload",
+        data={"title": "Class Notes PDF", "classroom_id": auth_setup["c1_id"], "subject": "Science"},
+        files={"file": valid_pdf},
+        headers=headers,
+    )
+    assert res.status_code == 201
+    data = res.json()
+    assert data["title"] == "Class Notes PDF"
+    assert data["material_type"] == "pdf"
+    assert data["mime_type"] == "application/pdf"
+    assert data["is_published"] is True
+    mat_id = data["id"]
+
+    # 4. Unpublish and publish material
+    res_unpub = client.patch(f"/api/v1/teacher/materials/{mat_id}/unpublish", headers=headers)
+    assert res_unpub.status_code == 200
+    assert res_unpub.json()["is_published"] is False
+
+    res_pub = client.patch(f"/api/v1/teacher/materials/{mat_id}/publish", headers=headers)
+    assert res_pub.status_code == 200
+    assert res_pub.json()["is_published"] is True
+
+    # 5. Delete material
+    res_del = client.delete(f"/api/v1/teacher/materials/{mat_id}", headers=headers)
+    assert res_del.status_code == 204
+
+
+def test_teacher_create_and_publish_lesson(client, auth_setup):
+    """Test lesson creation, adaptation generation, and publish toggle."""
+    headers = {"Authorization": f"Bearer {auth_setup['t1_token']}"}
+
+    payload = {
+        "title": "Plant Respiration",
+        "subject": "Biology",
+        "grade_level": "Class 8",
+        "content": "Plants take in oxygen and give out carbon dioxide during respiration at night.",
+        "summary": "Plant respiration summary.",
+    }
+    res = client.post("/api/v1/teacher/lessons", json=payload, headers=headers)
+    assert res.status_code == 201
+    lesson = res.json()
+    lesson_id = lesson["id"]
+    assert lesson["title"] == "Plant Respiration"
+    assert lesson["blind_adaptation"] is not None
+    assert lesson["deaf_adaptation"] is not None
+
+    # Unpublish lesson
+    unpub = client.patch(f"/api/v1/teacher/lessons/{lesson_id}/unpublish", headers=headers)
+    assert unpub.status_code == 200
+    assert unpub.json()["is_published"] is False
+
+    # Publish lesson
+    pub = client.patch(f"/api/v1/teacher/lessons/{lesson_id}/publish", headers=headers)
+    assert pub.status_code == 200
+    assert pub.json()["is_published"] is True
+
+
+def test_teacher_notify_parent_workflow(client, auth_setup):
+    """Test teacher notify parent endpoint pulls parent_email from student DB record."""
+    headers = {"Authorization": f"Bearer {auth_setup['t1_token']}"}
+
+    # Register a student with parent_email
+    reg_res = client.post(
+        "/api/v1/auth/register",
+        json={
+            "email": f"stud_parent_{uuid.uuid4().hex[:6]}@inclusia.edu",
+            "password": "pass123password",
+            "name": "Rohan With Parent",
+            "role": "student",
+            "accessibility_mode": "blind",
+            "parent_email": "parent.rohan@example.com",
+        },
+    )
+    assert reg_res.status_code == 201
+    student_id = reg_res.json()["user"]["id"]
+
+    # Teacher sends progress report using student_id
+    notify_res = client.post(
+        "/api/v1/teacher/notify-parent",
+        json={"student_id": student_id, "message": "Rohan did great in today's Braille reading lesson."},
+        headers=headers,
+    )
+    assert notify_res.status_code == 200
+    notify_data = notify_res.json()
+    # In test mode without N8N_WEBHOOK_URL set, status is 'skipped' with reason
+    assert notify_data["status"] in ("sent", "skipped")
+
+
+def test_legacy_material_with_null_teacher_id_preserved_and_authorized(client, auth_setup):
+    """
+    Ensure existing/legacy TeacherMaterial records created before the schema migration
+    (which have teacher_id = NULL) remain fully accessible and editable by the authorized
+    teacher of their classroom, while remaining protected from other classrooms.
+    """
+    from app.models.material import TeacherMaterial
+    from app.core.database import SessionLocal
+
+    # Seed legacy material directly into DB with NULL teacher_id
+    with SessionLocal() as db:
+        legacy_mat = TeacherMaterial(
+            classroom_id=auth_setup["c1_id"],
+            teacher_id=None,  # Legacy row
+            title="Legacy Chemistry Chart",
+            material_type="diagram",
+            content="Periodic table overview notes",
+            is_published=True,
+        )
+        db.add(legacy_mat)
+        db.commit()
+        db.refresh(legacy_mat)
+        legacy_id = legacy_mat.id
+
+    # 1. Authorized teacher for c1 can retrieve it
+    t1_headers = {"Authorization": f"Bearer {auth_setup['t1_token']}"}
+    res_t1 = client.get(f"/api/v1/teacher/materials/{legacy_id}", headers=t1_headers)
+    assert res_t1.status_code == 200
+    mat_data = res_t1.json()
+    assert mat_data["id"] == legacy_id
+    assert mat_data["title"] == "Legacy Chemistry Chart"
+    assert mat_data["teacher_id"] is None
+    assert mat_data["is_published"] is True
+
+    # 2. Unauthorized teacher (t2 owns c2, not c1) is forbidden from direct access
+    t2_headers = {"Authorization": f"Bearer {auth_setup['t2_token']}"}
+    res_t2 = client.get(f"/api/v1/teacher/materials/{legacy_id}", headers=t2_headers)
+    assert res_t2.status_code == 403
+
+    # 3. Unauthorized teacher querying c1 materials gets 403
+    res_t2_list_c1 = client.get(f"/api/v1/teacher/materials?classroom_id={auth_setup['c1_id']}", headers=t2_headers)
+    assert res_t2_list_c1.status_code == 403
+
+    # 4. Unauthorized teacher listing all their materials does NOT see c1 legacy material
+    res_t2_all = client.get("/api/v1/teacher/materials", headers=t2_headers)
+    assert res_t2_all.status_code == 200
+    t2_mat_ids = [m["id"] for m in res_t2_all.json()]
+    assert legacy_id not in t2_mat_ids
+
+    # 5. Student cannot access teacher materials endpoint
+    s1_headers = {"Authorization": f"Bearer {auth_setup['s1_token']}"}
+    res_s1 = client.get(f"/api/v1/teacher/materials/{legacy_id}", headers=s1_headers)
+    assert res_s1.status_code == 403
+
+
+def test_parent_notification_security_and_authorization(client, auth_setup):
+    """
+    Verify security guarantees of the parent notification system:
+    1. Unauthenticated requests are rejected with 401.
+    2. Student accounts cannot trigger parent notifications (rejected with 403).
+    3. Student with no registered parent email fails with 422.
+    """
+    # 1. Unauthenticated -> 401
+    res_unauth = client.post("/api/v1/teacher/notify-parent", json={"student_id": 1, "message": "Test"})
+    assert res_unauth.status_code == 401
+
+    # 2. Student token -> 403 Forbidden
+    s_headers = {"Authorization": f"Bearer {auth_setup['s1_token']}"}
+    res_stud = client.post("/api/v1/teacher/notify-parent", json={"student_id": 1, "message": "Test"}, headers=s_headers)
+    assert res_stud.status_code == 403
+
+    # 3. Student without parent email -> 422
+    t_headers = {"Authorization": f"Bearer {auth_setup['t1_token']}"}
+    # s1 in auth_setup was created without parent_email
+    res_no_email = client.post(
+        "/api/v1/teacher/notify-parent",
+        json={"student_id": auth_setup["s1_id"], "message": "Test update"},
+        headers=t_headers,
+    )
+    assert res_no_email.status_code == 422
+    assert "does not have a parent email configured" in res_no_email.json()["detail"]
+
+
+def test_file_upload_unconfigured_storage_in_production(client, auth_setup, monkeypatch):
+    """
+    Verify that if SUPABASE credentials are not configured and APP_ENV != 'test',
+    the upload endpoint fails fast with HTTP 503 rather than creating ghost/fake records.
+    """
+    from app.core.config import settings
+
+    monkeypatch.setattr(settings, "APP_ENV", "production")
+    monkeypatch.setattr(settings, "SUPABASE_SERVICE_KEY", "")
+    monkeypatch.setattr(settings, "SUPABASE_URL", "")
+
+    headers = {"Authorization": f"Bearer {auth_setup['t1_token']}"}
+    valid_pdf = ("syllabus.pdf", b"%PDF-1.4 sample content", "application/pdf")
+    res = client.post(
+        "/api/v1/teacher/materials/upload",
+        data={"title": "Syllabus 2026", "classroom_id": auth_setup["c1_id"]},
+        files={"file": valid_pdf},
+        headers=headers,
+    )
+    assert res.status_code == 503
+    assert "File storage is currently unconfigured" in res.json()["detail"]
+
+

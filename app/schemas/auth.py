@@ -8,6 +8,7 @@ class UserRegister(BaseModel):
     name: str
     role: str = "student"  # "teacher" | "student"
     accessibility_mode: str = "universal"  # "blind" | "deaf" | "universal"
+    parent_email: Optional[str] = None  # Optional parent/guardian contact for student progress reports
 
 
 class UserLogin(BaseModel):

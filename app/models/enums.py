@@ -29,6 +29,12 @@ class MaterialType(str, Enum):
     TRANSCRIPT = "transcript"
     DIAGRAM = "diagram"
     ASSIGNMENT = "assignment"
+    PDF = "pdf"
+    PPT = "ppt"
+    DOCX = "docx"
+    AUDIO = "audio"
+    VIDEO = "video"
+    IMAGE = "image"
 
 
 class ProgressStatus(str, Enum):

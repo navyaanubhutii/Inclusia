@@ -15,7 +15,6 @@ import {
   summariseLesson,
   uploadBoardImage,
   tavilySearch,
-  notifyParents,
 } from '@/services/api';
 import {
   DeafAnnouncementView,
@@ -28,7 +27,6 @@ import {
   Sparkles,
   Camera,
   Search,
-  Mail,
   Radio,
   ChevronRight,
 } from 'lucide-react';
@@ -64,10 +62,6 @@ export const DeafEntryPage: React.FC = () => {
   // Session Summarisation
   const [sessionSummary, setSessionSummary] = useState<string>('');
   const [isSummarising, setIsSummarising] = useState<boolean>(false);
-
-  // Parent Notification
-  const [parentEmail, setParentEmail] = useState<string>('');
-  const [notifyStatus, setNotifyStatus] = useState<string | null>(null);
 
   // WebSocket Real-time broadcast listener
   const { isConnected: wsConnected, lastMessage } = useWebSocket('deaf');
@@ -210,23 +204,6 @@ export const DeafEntryPage: React.FC = () => {
       // ignore
     } finally {
       setIsSummarising(false);
-    }
-  };
-
-  // Parent Notification
-  const handleNotifyParent = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!parentEmail) return;
-
-    try {
-      const res = await notifyParents(parentEmail, `ISL Session completed: ${currentISL.gloss}`, 'Deaf Student');
-      if (res.status === 'sent') {
-        setNotifyStatus('Progress dispatch sent to parent successfully.');
-      } else {
-        setNotifyStatus('Notification service skipped (no webhook URL).');
-      }
-    } catch {
-      setNotifyStatus('Failed to send notification.');
     }
   };
 
@@ -577,30 +554,6 @@ export const DeafEntryPage: React.FC = () => {
                   </div>
                 )}
               </div>
-            </div>
-
-            {/* Parent Notification */}
-            <div className="p-6 bg-white border border-teal-100 rounded-3xl space-y-3">
-              <div className="flex items-center gap-2">
-                <Mail className="w-5 h-5 text-teal-600" />
-                <h3 className="text-sm font-bold text-ink-900">Send Progress to Parent</h3>
-              </div>
-              <form onSubmit={handleNotifyParent} className="flex gap-2">
-                <input
-                  type="email"
-                  value={parentEmail}
-                  onChange={(e) => setParentEmail(e.target.value)}
-                  placeholder="Enter parent email address..."
-                  className="flex-1 px-4 py-2 bg-inclusia-bg border border-teal-200 rounded-xl text-xs"
-                />
-                <button
-                  type="submit"
-                  className="px-4 py-2 bg-teal-600 hover:bg-teal-700 text-white rounded-xl text-xs font-bold"
-                >
-                  Send Update
-                </button>
-              </form>
-              {notifyStatus && <p className="text-xs text-teal-700 font-medium">{notifyStatus}</p>}
             </div>
           </div>
         )}

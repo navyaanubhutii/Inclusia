@@ -223,7 +223,6 @@ export async function notifyParents(
 export interface InclusiaConfig {
   supabaseUrl: string;
   supabaseAnonKey: string;
-  n8nWebhookUrl: string;
 }
 
 export async function getInclusiaConfig(): Promise<InclusiaConfig> {

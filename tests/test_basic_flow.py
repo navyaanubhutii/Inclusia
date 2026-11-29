@@ -8,6 +8,8 @@ from app.core.database import Base
 from app.api.deps import get_db
 from app.main import app
 from app.models.enums import AudioPriority, AlertVisualType
+from app.models.user import User
+from app.core.security import get_password_hash, create_access_token
 
 
 # Isolated in-memory database for minimal test verification
@@ -33,6 +35,16 @@ def override_get_db():
 def setup_database():
     Base.metadata.create_all(bind=engine)
     app.dependency_overrides[get_db] = override_get_db
+    with TestingSessionLocal() as db:
+        teacher = User(
+            id=1,
+            email="teacher_flow@inclusia.edu",
+            hashed_password=get_password_hash("pass123"),
+            name="Flow Teacher",
+            role="teacher",
+        )
+        db.add(teacher)
+        db.commit()
     yield
     Base.metadata.drop_all(bind=engine)
     app.dependency_overrides.clear()
@@ -86,8 +98,9 @@ def test_lesson_lifecycle_and_distinct_views(client):
         }
     }
 
-    # 1. Create lesson
-    res = client.post("/api/v1/lessons", json=payload)
+    # 1. Create lesson (requires teacher authentication)
+    token = create_access_token({"sub": "1", "email": "teacher_flow@inclusia.edu", "role": "teacher"})
+    res = client.post("/api/v1/lessons", json=payload, headers={"Authorization": f"Bearer {token}"})
     assert res.status_code == 201
     created_lesson = res.json()
     lesson_id = created_lesson["id"]

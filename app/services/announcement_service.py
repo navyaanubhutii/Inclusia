@@ -29,16 +29,18 @@ class AnnouncementService:
     def create_announcement(db: Session, announcement_in: AnnouncementCreate) -> ClassroomAnnouncement:
         """Post a classroom announcement with sensory queue metadata."""
         announcement_data = announcement_in.model_dump()
+        # schema field is 'content' (aliased from 'message'); ORM expects 'content' attribute
+        content_text = announcement_data.get("content") or announcement_data.get("message", "")
+        title_text = announcement_data.get("title", "")
         # Fallback spoken text for blind mode if not explicitly provided
         if not announcement_data.get("audio_speech_text"):
-            announcement_data["audio_speech_text"] = (
-                f"Attention: {announcement_data['title']}. {announcement_data['message']}"
-            )
+            announcement_data["audio_speech_text"] = f"Attention: {title_text}. {content_text}"
         # Fallback ISL gloss for deaf mode if not explicitly provided
         if not announcement_data.get("isl_gloss"):
-            announcement_data["isl_gloss"] = (
-                f"ANNOUNCEMENT {announcement_data['title'].upper()} NOTE"
-            )
+            announcement_data["isl_gloss"] = f"ANNOUNCEMENT {title_text.upper()} NOTE"
+        # Normalize to 'content' key for ORM constructor
+        announcement_data["content"] = content_text
+        announcement_data.pop("message", None)
 
         db_announcement = ClassroomAnnouncement(**announcement_data)
         db.add(db_announcement)
@@ -75,7 +77,7 @@ class AnnouncementService:
                 id=item.id,
                 title=item.title,
                 audio_priority=item.audio_priority,
-                spoken_text=item.audio_speech_text or f"Notice: {item.title}. {item.message}",
+                spoken_text=item.audio_speech_text or f"Notice: {item.title}. {item.content}",
                 created_at=item.created_at,
                 author_name=item.author_name
             )
@@ -98,7 +100,7 @@ class AnnouncementService:
             DeafAnnouncementView(
                 id=item.id,
                 title=item.title,
-                message=item.message,
+                message=item.content,
                 visual_alert_type=item.visual_alert_type,
                 isl_gloss=item.isl_gloss or f"{item.title.upper()} CLASSROOM NOTICE",
                 created_at=item.created_at,

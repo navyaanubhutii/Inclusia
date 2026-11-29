@@ -16,8 +16,9 @@ def test_public_config_endpoint(client):
     data = res.json()
     assert "supabaseUrl" in data
     assert "supabaseAnonKey" in data
-    assert "n8nWebhookUrl" in data
-    # Ensure sensitive backend keys are NEVER leaked
+    # Ensure sensitive backend keys and webhook URLs are NEVER leaked
+    assert "n8nWebhookUrl" not in data
+    assert "N8N_WEBHOOK_URL" not in data
     assert "TAVILY_API_KEY" not in data
     assert "SUPABASE_SERVICE_KEY" not in data
     assert "GROQ_API_KEY" not in data

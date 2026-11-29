@@ -14,6 +14,7 @@ class User(Base):
     name = Column(String(100), nullable=False)
     role = Column(String(50), nullable=False, default="student")  # "teacher" | "student" | "admin"
     accessibility_mode = Column(String(20), default="universal", nullable=False)  # "blind" | "deaf" | "universal"
+    parent_email = Column(String(255), nullable=True)   # Optional parent/guardian contact for progress reports
     is_active = Column(Boolean, default=True, nullable=False)
     created_at = Column(DateTime(timezone=True), server_default=func.now(), nullable=False)
 

@@ -53,6 +53,7 @@ def register(body: UserRegister, db: Session = Depends(get_db)):
         name=body.name.strip(),
         role=body.role,
         accessibility_mode=body.accessibility_mode,
+        parent_email=getattr(body, "parent_email", None),
     )
     db.add(user)
     db.commit()

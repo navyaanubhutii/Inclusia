@@ -1,7 +1,8 @@
 from typing import List, Optional
 from fastapi import APIRouter, Depends, HTTPException, Query, status
 from sqlalchemy.orm import Session
-from app.api.deps import get_db
+from app.api.deps import get_db, get_current_user
+from app.models.user import User
 from app.services.lesson_service import lesson_service
 from app.schemas.lesson import (
     LessonResponse,
@@ -34,13 +35,21 @@ def list_lessons(
     response_model=LessonResponse,
     status_code=status.HTTP_201_CREATED,
     summary="Create Lesson",
-    description="Create a curriculum lesson with corresponding Blind and Deaf sensory adaptations."
+    description="Create a curriculum lesson (requires teacher or admin role)."
 )
 def create_lesson(
     lesson_in: LessonCreate,
-    db: Session = Depends(get_db)
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
 ) -> LessonResponse:
-    return lesson_service.create_lesson(db=db, lesson_in=lesson_in)
+    if current_user.role not in ("teacher", "admin"):
+        raise HTTPException(status_code=403, detail="Teacher role required to create lessons.")
+    # Stamp the teacher_id from the authenticated user
+    lesson_in_dict = lesson_in.model_dump()
+    lesson_in_dict["teacher_id"] = str(current_user.id)
+    from app.schemas.lesson import LessonCreate as LC
+    stamped = LC(**lesson_in_dict)
+    return lesson_service.create_lesson(db=db, lesson_in=stamped)
 
 
 @router.get(

@@ -11,7 +11,8 @@ class ClassroomAnnouncement(Base):
     id = Column(Integer, primary_key=True, index=True)
     classroom_id = Column(String(100), default="main_classroom", nullable=False, index=True)
     title = Column(String(255), nullable=False)
-    message = Column(Text, nullable=False)
+    # `content` is the canonical column name used by API/schemas; `message` alias preserved for DB compat
+    content = Column("message", Text, nullable=False)
     author_name = Column(String(100), default="Teacher", nullable=False)
 
     # Blind student delivery readiness: priority audio queuing

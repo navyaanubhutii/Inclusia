@@ -8,12 +8,15 @@ from app.models.enums import AudioPriority, AlertVisualType
 class AnnouncementBase(BaseModel):
     classroom_id: str = Field(default="main_classroom", max_length=100, description="Target classroom")
     title: str = Field(..., min_length=2, max_length=255, description="Announcement headline")
-    message: str = Field(..., min_length=1, description="Announcement body")
+    # Accept both 'content' (canonical) and 'message' (legacy) in API payloads
+    content: str = Field(..., min_length=1, description="Announcement body", alias="message")
     author_name: str = Field(default="Teacher", max_length=100, description="Author display name")
     audio_priority: AudioPriority = Field(default=AudioPriority.NORMAL, description="Audio queue priority")
     audio_speech_text: Optional[str] = Field(None, description="Script optimized for speech synthesis/TTS")
     visual_alert_type: AlertVisualType = Field(default=AlertVisualType.BANNER, description="Visual badge/banner type")
     isl_gloss: Optional[str] = Field(None, description="Simplified ISL SOV gloss translation")
+
+    model_config = {"populate_by_name": True}
 
 
 class AnnouncementCreate(AnnouncementBase):
@@ -23,6 +26,8 @@ class AnnouncementCreate(AnnouncementBase):
 class AnnouncementResponse(AnnouncementBase, BaseSchema):
     id: int
     created_at: datetime
+
+    model_config = {"populate_by_name": True, "from_attributes": True}
 
 
 class BlindAnnouncementView(BaseSchema):

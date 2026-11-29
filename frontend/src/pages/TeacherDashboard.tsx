@@ -1,8 +1,9 @@
-import React, { useEffect, useState, useCallback } from 'react';
+import React, { useEffect, useState, useCallback, useRef } from 'react';
 import {
   teacherApi,
   DashboardStats,
   LessonSummary,
+  LessonCreate,
   Material,
   MaterialCreate,
   Assignment,
@@ -11,7 +12,7 @@ import {
 } from '@/services/teacherApi';
 import { authApi, getCurrentUser, User } from '@/services/authApi';
 
-type Tab = 'dashboard' | 'lessons' | 'materials' | 'assignments' | 'progress' | 'announce';
+type Tab = 'dashboard' | 'lessons' | 'upload' | 'materials' | 'assignments' | 'progress' | 'announce' | 'parents';
 
 const DEFAULT_CLASSROOM = 'main_classroom';
 
@@ -32,16 +33,37 @@ export const TeacherDashboard: React.FC = () => {
   const [error, setError] = useState<string | null>(null);
   const [success, setSuccess] = useState<string | null>(null);
 
-  // Forms
+  // Lesson creation form
+  const [lessonForm, setLessonForm] = useState<LessonCreate>({ title: '', subject: '', grade_level: '', content: '', summary: '' });
+
+  // Material text form
   const [matForm, setMatForm] = useState<MaterialCreate>({ title: '', material_type: 'notes', classroom_id: DEFAULT_CLASSROOM });
+
+  // File upload form
+  const [uploadTitle, setUploadTitle] = useState('');
+  const [uploadSubject, setUploadSubject] = useState('');
+  const [uploadDescription, setUploadDescription] = useState('');
+  const [uploadFile, setUploadFile] = useState<File | null>(null);
+  const [uploadProgress, setUploadProgress] = useState<string | null>(null);
+  const fileInputRef = useRef<HTMLInputElement>(null);
+
+  // Assignment form
   const [assignForm, setAssignForm] = useState<AssignmentCreate>({ title: '', instructions: '', subject: '', grade_level: '', classroom_id: DEFAULT_CLASSROOM });
+
+  // Announcement form
   const [announceForm, setAnnounceForm] = useState({ title: '', content: '', classroom_id: DEFAULT_CLASSROOM, audio_priority: 'normal', visual_alert_type: 'banner', isl_gloss: '' });
+
+  // Feedback form
   const [feedbackForm, setFeedbackForm] = useState<Record<number, { grade: string; feedback: string }>>({});
   const [selectedAssignment, setSelectedAssignment] = useState<Assignment | null>(null);
 
+  // Parent notify form
+  const [parentForm, setParentForm] = useState({ student_id: '', message: '' });
+  const [parentStatus, setParentStatus] = useState<string | null>(null);
+
   const flash = (msg: string, isError = false) => {
     if (isError) setError(msg); else setSuccess(msg);
-    setTimeout(() => { setError(null); setSuccess(null); }, 4000);
+    setTimeout(() => { setError(null); setSuccess(null); }, 5000);
   };
 
   const handleLogin = async (e: React.FormEvent) => {
@@ -70,9 +92,7 @@ export const TeacherDashboard: React.FC = () => {
   };
 
   const load = useCallback(async (t: Tab) => {
-    if (!currentUser || (currentUser.role !== 'teacher' && currentUser.role !== 'admin')) {
-      return;
-    }
+    if (!currentUser || (currentUser.role !== 'teacher' && currentUser.role !== 'admin')) return;
     setLoading(true);
     setError(null);
     try {
@@ -89,12 +109,51 @@ export const TeacherDashboard: React.FC = () => {
   }, [currentUser]);
 
   useEffect(() => {
-    if (currentUser) {
-      load(tab);
-    }
+    if (currentUser) load(tab);
   }, [tab, load, currentUser]);
 
-  // --- Material submit ---
+  // --- Lesson create ---
+  const handleCreateLesson = async (e: React.FormEvent) => {
+    e.preventDefault();
+    try {
+      const l = await teacherApi.createLesson(lessonForm);
+      setLessons(prev => [l as LessonSummary, ...prev]);
+      setLessonForm({ title: '', subject: '', grade_level: '', content: '', summary: '' });
+      flash('Lesson created with Blind and Deaf adaptations. ✅');
+    } catch (e: unknown) { flash(e instanceof Error ? e.message : 'Failed', true); }
+  };
+
+  // --- Lesson publish/unpublish ---
+  const handlePublishLesson = async (id: number, publish: boolean) => {
+    try {
+      const r = publish ? await teacherApi.publishLesson(id) : await teacherApi.unpublishLesson(id);
+      setLessons(prev => prev.map(l => l.id === id ? { ...l, is_published: r.is_published } : l));
+      flash(publish ? 'Lesson published.' : 'Lesson unpublished.');
+    } catch (e: unknown) { flash(e instanceof Error ? e.message : 'Failed', true); }
+  };
+
+  // --- File upload ---
+  const handleFileUpload = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!uploadFile) { flash('Please select a file.', true); return; }
+    if (!uploadTitle.trim()) { flash('Please enter a title.', true); return; }
+    setUploadProgress('Uploading…');
+    try {
+      const result = await teacherApi.uploadMaterialFile(uploadFile, uploadTitle.trim(), DEFAULT_CLASSROOM, uploadDescription || undefined, uploadSubject || undefined);
+      flash(`File "${result.title}" uploaded and stored successfully. ✅`);
+      setUploadTitle('');
+      setUploadSubject('');
+      setUploadDescription('');
+      setUploadFile(null);
+      if (fileInputRef.current) fileInputRef.current.value = '';
+    } catch (e: unknown) {
+      flash(e instanceof Error ? e.message : 'Upload failed', true);
+    } finally {
+      setUploadProgress(null);
+    }
+  };
+
+  // --- Material text submit ---
   const handleCreateMaterial = async (e: React.FormEvent) => {
     e.preventDefault();
     try {
@@ -102,6 +161,23 @@ export const TeacherDashboard: React.FC = () => {
       setMaterials(prev => [m, ...prev]);
       setMatForm({ title: '', material_type: 'notes', classroom_id: DEFAULT_CLASSROOM });
       flash('Material added.');
+    } catch (e: unknown) { flash(e instanceof Error ? e.message : 'Failed', true); }
+  };
+
+  // --- Material publish/unpublish/delete ---
+  const handlePublishMaterial = async (id: number, publish: boolean) => {
+    try {
+      const r = publish ? await teacherApi.publishMaterial(id) : await teacherApi.unpublishMaterial(id);
+      setMaterials(prev => prev.map(m => m.id === id ? { ...m, is_published: r.is_published } : m));
+    } catch (e: unknown) { flash(e instanceof Error ? e.message : 'Failed', true); }
+  };
+
+  const handleDeleteMaterial = async (id: number) => {
+    if (!confirm('Delete this material?')) return;
+    try {
+      await teacherApi.deleteMaterial(id);
+      setMaterials(prev => prev.filter(m => m.id !== id));
+      flash('Material deleted.');
     } catch (e: unknown) { flash(e instanceof Error ? e.message : 'Failed', true); }
   };
 
@@ -135,51 +211,48 @@ export const TeacherDashboard: React.FC = () => {
     try {
       await teacherApi.createAnnouncement(announceForm);
       setAnnounceForm({ title: '', content: '', classroom_id: DEFAULT_CLASSROOM, audio_priority: 'normal', visual_alert_type: 'banner', isl_gloss: '' });
-      flash('Announcement posted.');
+      flash('Announcement posted to Blind and Deaf students. 📢');
     } catch (e: unknown) { flash(e instanceof Error ? e.message : 'Failed', true); }
   };
 
-  // If not authenticated as teacher, show login card
+  // --- Parent notify ---
+  const handleNotifyParent = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setParentStatus('Sending…');
+    try {
+      const studentId = parseInt(parentForm.student_id);
+      const payload = isNaN(studentId)
+        ? { student_email: parentForm.student_id, message: parentForm.message }
+        : { student_id: studentId, message: parentForm.message };
+      const result = await teacherApi.notifyParent(payload);
+      if (result.status === 'sent') {
+        setParentStatus(`✅ Report sent to ${result.parent_email}`);
+        setParentForm({ student_id: '', message: '' });
+      } else {
+        setParentStatus(`⚠️ ${result.reason || result.error || 'Could not send'}`);
+      }
+    } catch (e: unknown) {
+      setParentStatus(`❌ ${e instanceof Error ? e.message : 'Failed'}`);
+    }
+  };
+
   if (!currentUser || (currentUser.role !== 'teacher' && currentUser.role !== 'admin')) {
     return (
-      <div style={{ fontFamily: 'sans-serif', maxWidth: 440, margin: '60px auto', padding: '32px 24px', background: '#ffffff', border: '1px solid #e5e7eb', borderRadius: 16, boxShadow: '0 4px 6px -1px rgba(0, 0, 0, 0.1)' }}>
+      <div style={{ fontFamily: 'sans-serif', maxWidth: 440, margin: '60px auto', padding: '32px 24px', background: '#ffffff', border: '1px solid #e5e7eb', borderRadius: 16, boxShadow: '0 4px 6px -1px rgba(0,0,0,0.1)' }}>
         <h1 style={{ fontSize: 24, fontWeight: 700, marginBottom: 8, color: '#111827' }}>🎓 Teacher Portal Login</h1>
-        <p style={{ color: '#6b7280', fontSize: 14, marginBottom: 20 }}>
-          Please sign in with your verified teacher credentials. (Zero hardcoded build secrets).
-        </p>
-
-        {authError && (
-          <div role="alert" style={{ background: '#fee2e2', border: '1px solid #f87171', borderRadius: 8, padding: 12, marginBottom: 16, color: '#991b1b', fontSize: 13 }}>
-            {authError}
-          </div>
-        )}
-
+        <p style={{ color: '#6b7280', fontSize: 14, marginBottom: 20 }}>Sign in with your verified teacher credentials.</p>
+        {authError && <div role="alert" style={{ background: '#fee2e2', border: '1px solid #f87171', borderRadius: 8, padding: 12, marginBottom: 16, color: '#991b1b', fontSize: 13 }}>{authError}</div>}
         <form onSubmit={handleLogin} style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
-          <label style={{ display: 'flex', flexDirection: 'column', gap: 4, fontSize: 13, color: '#374151', fontWeight: 600 }}>
-            Teacher Email
-            <input
-              type="email"
-              required
-              value={loginEmail}
-              onChange={e => setLoginEmail(e.target.value)}
-              style={inputStyle}
-            />
+          <label style={labelStyle}>Teacher Email
+            <input type="email" required value={loginEmail} onChange={e => setLoginEmail(e.target.value)} style={inputStyle} />
           </label>
-          <label style={{ display: 'flex', flexDirection: 'column', gap: 4, fontSize: 13, color: '#374151', fontWeight: 600 }}>
-            Password
-            <input
-              type="password"
-              required
-              value={loginPassword}
-              onChange={e => setLoginPassword(e.target.value)}
-              style={inputStyle}
-            />
+          <label style={labelStyle}>Password
+            <input type="password" required value={loginPassword} onChange={e => setLoginPassword(e.target.value)} style={inputStyle} />
           </label>
           <button type="submit" disabled={authLoading} style={{ ...btnStyle, marginTop: 8 }}>
             {authLoading ? 'Authenticating…' : 'Sign In as Teacher'}
           </button>
         </form>
-
         <div style={{ marginTop: 20, paddingTop: 16, borderTop: '1px solid #f3f4f6', fontSize: 12, color: '#6b7280' }}>
           <strong>Default Teacher Account:</strong>
           <div style={{ marginTop: 4, fontFamily: 'monospace' }}>teacher@inclusia.edu / teacher123</div>
@@ -191,44 +264,36 @@ export const TeacherDashboard: React.FC = () => {
   const tabs: { id: Tab; label: string }[] = [
     { id: 'dashboard', label: '📊 Dashboard' },
     { id: 'lessons', label: '📚 Lessons' },
+    { id: 'upload', label: '📤 Upload File' },
     { id: 'materials', label: '📄 Materials' },
     { id: 'assignments', label: '📝 Assignments' },
     { id: 'progress', label: '📈 Progress' },
     { id: 'announce', label: '📢 Announce' },
+    { id: 'parents', label: '👨‍👩‍👧 Parents' },
   ];
 
   return (
-    <div style={{ fontFamily: 'sans-serif', maxWidth: 1000, margin: '0 auto', padding: '24px 16px' }}>
+    <div style={{ fontFamily: 'sans-serif', maxWidth: 1050, margin: '0 auto', padding: '24px 16px' }}>
       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 8, flexWrap: 'wrap', gap: 12 }}>
         <div>
           <h1 style={{ fontSize: 28, fontWeight: 700, margin: 0 }}>🎓 Teacher Dashboard</h1>
-          <p style={{ color: '#666', margin: '4px 0 0 0' }}>
+          <p style={{ color: '#666', margin: '4px 0 0 0', fontSize: 14 }}>
             Inclusia — Classroom: <strong>{DEFAULT_CLASSROOM}</strong> | Teacher: <strong>{currentUser.name}</strong> ({currentUser.email})
           </p>
         </div>
-        <button
-          onClick={handleLogout}
-          style={{ padding: '6px 14px', background: '#f3f4f6', color: '#374151', border: '1px solid #d1d5db', borderRadius: 8, cursor: 'pointer', fontSize: 13, fontWeight: 600 }}
-        >
+        <button onClick={handleLogout} style={{ padding: '6px 14px', background: '#f3f4f6', color: '#374151', border: '1px solid #d1d5db', borderRadius: 8, cursor: 'pointer', fontSize: 13, fontWeight: 600 }}>
           Sign Out
         </button>
       </div>
 
       {/* Tab nav */}
-      <nav role="tablist" aria-label="Teacher dashboard sections" style={{ display: 'flex', gap: 8, flexWrap: 'wrap', margin: '20px 0 24px 0' }}>
+      <nav role="tablist" aria-label="Teacher dashboard sections" style={{ display: 'flex', gap: 6, flexWrap: 'wrap', margin: '20px 0 24px 0' }}>
         {tabs.map(t => (
-          <button
-            key={t.id}
-            role="tab"
-            aria-selected={tab === t.id}
-            onClick={() => setTab(t.id)}
-            style={{
-              padding: '8px 16px', border: 'none', borderRadius: 8, cursor: 'pointer',
+          <button key={t.id} role="tab" aria-selected={tab === t.id} onClick={() => setTab(t.id)}
+            style={{ padding: '7px 14px', border: 'none', borderRadius: 8, cursor: 'pointer', fontSize: 13,
               background: tab === t.id ? '#4f46e5' : '#e5e7eb',
               color: tab === t.id ? '#fff' : '#374151',
-              fontWeight: tab === t.id ? 700 : 400,
-            }}
-          >
+              fontWeight: tab === t.id ? 700 : 400 }}>
             {t.label}
           </button>
         ))}
@@ -237,7 +302,6 @@ export const TeacherDashboard: React.FC = () => {
       {/* Notifications */}
       {error && <div role="alert" style={{ background: '#fee2e2', border: '1px solid #f87171', borderRadius: 8, padding: 12, marginBottom: 16, color: '#991b1b' }}>{error}</div>}
       {success && <div role="status" style={{ background: '#d1fae5', border: '1px solid #34d399', borderRadius: 8, padding: 12, marginBottom: 16, color: '#065f46' }}>{success}</div>}
-
       {loading && <p aria-live="polite">Loading…</p>}
 
       {/* ---- Dashboard ---- */}
@@ -261,34 +325,98 @@ export const TeacherDashboard: React.FC = () => {
 
       {/* ---- Lessons ---- */}
       {tab === 'lessons' && (
-        <table style={{ width: '100%', borderCollapse: 'collapse' }}>
-          <thead>
-            <tr style={{ borderBottom: '2px solid #e5e7eb', textAlign: 'left' }}>
-              <th style={th}>ID</th><th style={th}>Title</th><th style={th}>Subject</th><th style={th}>Grade</th>
-              <th style={th}>Materials</th><th style={th}>Blind</th><th style={th}>Deaf</th>
-            </tr>
-          </thead>
-          <tbody>
-            {lessons.map(l => (
-              <tr key={l.id} style={{ borderBottom: '1px solid #f3f4f6' }}>
-                <td style={td}>{l.id}</td>
-                <td style={td}>{l.title}</td>
-                <td style={td}>{l.subject}</td>
-                <td style={td}>{l.grade_level}</td>
-                <td style={td}>{l.material_count}</td>
-                <td style={td}>{l.has_blind_adaptation ? '✅' : '—'}</td>
-                <td style={td}>{l.has_deaf_adaptation ? '✅' : '—'}</td>
+        <div>
+          <form onSubmit={handleCreateLesson} style={formStyle} aria-label="Create lesson">
+            <h2 style={formH}>Create New Lesson</h2>
+            <p style={{ color: '#6b7280', fontSize: 13, marginBottom: 12 }}>Lesson will auto-generate Blind (audio narration) and Deaf (ISL gloss) adaptations.</p>
+            <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr 1fr', gap: 10, marginBottom: 10 }}>
+              <label style={labelStyle}>Title *<input style={inputStyle} value={lessonForm.title} required onChange={e => setLessonForm(f => ({ ...f, title: e.target.value }))} /></label>
+              <label style={labelStyle}>Subject *<input style={inputStyle} value={lessonForm.subject} required onChange={e => setLessonForm(f => ({ ...f, subject: e.target.value }))} /></label>
+              <label style={labelStyle}>Grade/Class *<input style={inputStyle} value={lessonForm.grade_level} required onChange={e => setLessonForm(f => ({ ...f, grade_level: e.target.value }))} /></label>
+            </div>
+            <label style={labelStyle}>Summary / Introduction
+              <input style={inputStyle} value={lessonForm.summary || ''} onChange={e => setLessonForm(f => ({ ...f, summary: e.target.value }))} />
+            </label>
+            <label style={labelStyle}>Lesson Content * (full text, used to generate accessible adaptations)
+              <textarea style={{ ...inputStyle, height: 120 }} value={lessonForm.content} required onChange={e => setLessonForm(f => ({ ...f, content: e.target.value }))} />
+            </label>
+            <button type="submit" style={btnStyle}>+ Create Lesson</button>
+          </form>
+
+          <table style={{ width: '100%', borderCollapse: 'collapse', marginTop: 8 }}>
+            <thead>
+              <tr style={{ borderBottom: '2px solid #e5e7eb', textAlign: 'left' }}>
+                <th style={th}>ID</th><th style={th}>Title</th><th style={th}>Subject</th><th style={th}>Grade</th>
+                <th style={th}>Materials</th><th style={th}>Blind</th><th style={th}>Deaf</th><th style={th}>Published</th><th style={th}>Actions</th>
               </tr>
-            ))}
-          </tbody>
-        </table>
+            </thead>
+            <tbody>
+              {lessons.map(l => (
+                <tr key={l.id} style={{ borderBottom: '1px solid #f3f4f6' }}>
+                  <td style={td}>{l.id}</td>
+                  <td style={td}><strong>{l.title}</strong>{l.summary && <div style={{ color: '#6b7280', fontSize: 12 }}>{l.summary.slice(0, 60)}</div>}</td>
+                  <td style={td}>{l.subject}</td>
+                  <td style={td}>{l.grade_level}</td>
+                  <td style={td}>{l.material_count}</td>
+                  <td style={td}>{l.has_blind_adaptation ? '✅' : '—'}</td>
+                  <td style={td}>{l.has_deaf_adaptation ? '✅' : '—'}</td>
+                  <td style={td}>
+                    <span style={{ padding: '2px 8px', borderRadius: 4, fontSize: 12, background: l.is_published ? '#d1fae5' : '#f3f4f6', color: l.is_published ? '#065f46' : '#6b7280' }}>
+                      {l.is_published ? 'Published' : 'Draft'}
+                    </span>
+                  </td>
+                  <td style={td}>
+                    <button onClick={() => handlePublishLesson(l.id, !l.is_published)}
+                      style={{ padding: '3px 10px', fontSize: 12, border: '1px solid #d1d5db', borderRadius: 6, cursor: 'pointer', background: l.is_published ? '#fef3c7' : '#d1fae5' }}>
+                      {l.is_published ? 'Unpublish' : 'Publish'}
+                    </button>
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      )}
+
+      {/* ---- Upload File ---- */}
+      {tab === 'upload' && (
+        <div>
+          <form onSubmit={handleFileUpload} style={formStyle} aria-label="Upload file">
+            <h2 style={formH}>📤 Upload Teaching Material</h2>
+            <p style={{ color: '#6b7280', fontSize: 13, marginBottom: 12 }}>
+              Upload PDF, PPT/PPTX, DOC/DOCX, images, audio, or video (max 50 MB).
+              File is stored server-side — no API keys exposed to browser.
+            </p>
+            <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10 }}>
+              <label style={labelStyle}>Title *<input style={inputStyle} value={uploadTitle} required onChange={e => setUploadTitle(e.target.value)} /></label>
+              <label style={labelStyle}>Subject<input style={inputStyle} value={uploadSubject} onChange={e => setUploadSubject(e.target.value)} /></label>
+            </div>
+            <label style={labelStyle}>Description
+              <input style={inputStyle} value={uploadDescription} onChange={e => setUploadDescription(e.target.value)} />
+            </label>
+            <label style={labelStyle}>File *
+              <input ref={fileInputRef} type="file" accept=".pdf,.ppt,.pptx,.doc,.docx,.jpg,.jpeg,.png,.webp,.mp3,.wav,.ogg,.mp4,.webm"
+                style={{ ...inputStyle, padding: '6px' }} required
+                onChange={e => setUploadFile(e.target.files?.[0] || null)} />
+            </label>
+            {uploadFile && (
+              <div style={{ fontSize: 13, color: '#374151', margin: '4px 0 8px 0' }}>
+                Selected: <strong>{uploadFile.name}</strong> ({(uploadFile.size / 1024 / 1024).toFixed(2)} MB)
+              </div>
+            )}
+            {uploadProgress && <p style={{ color: '#4f46e5', fontWeight: 600 }}>{uploadProgress}</p>}
+            <button type="submit" style={btnStyle} disabled={!!uploadProgress}>
+              {uploadProgress ? 'Uploading…' : '📤 Upload File'}
+            </button>
+          </form>
+        </div>
       )}
 
       {/* ---- Materials ---- */}
       {tab === 'materials' && (
         <div>
-          <form onSubmit={handleCreateMaterial} style={formStyle} aria-label="Add material">
-            <h2 style={formH}>Add Material</h2>
+          <form onSubmit={handleCreateMaterial} style={formStyle} aria-label="Add text material">
+            <h2 style={formH}>Add Text Material</h2>
             <label style={labelStyle}>Title *
               <input style={inputStyle} value={matForm.title} required onChange={e => setMatForm(f => ({ ...f, title: e.target.value }))} />
             </label>
@@ -300,7 +428,7 @@ export const TeacherDashboard: React.FC = () => {
             <label style={labelStyle}>Content
               <textarea style={{ ...inputStyle, height: 80 }} value={matForm.content || ''} onChange={e => setMatForm(f => ({ ...f, content: e.target.value }))} />
             </label>
-            <label style={labelStyle}>File URL
+            <label style={labelStyle}>File URL (optional)
               <input style={inputStyle} value={matForm.file_url || ''} placeholder="https://…" onChange={e => setMatForm(f => ({ ...f, file_url: e.target.value }))} />
             </label>
             <label style={labelStyle}>Accessibility Notes
@@ -308,12 +436,34 @@ export const TeacherDashboard: React.FC = () => {
             </label>
             <button type="submit" style={btnStyle}>+ Add Material</button>
           </form>
+
           <ul style={{ listStyle: 'none', padding: 0, marginTop: 16 }}>
             {materials.map(m => (
               <li key={m.id} style={cardStyle}>
-                <strong>{m.title}</strong> <span style={{ color: '#6b7280', fontSize: 13 }}>[{m.material_type}]</span>
-                {m.content && <p style={{ margin: '4px 0', color: '#374151' }}>{m.content.slice(0, 100)}{m.content.length > 100 ? '…' : ''}</p>}
-                {m.file_url && <a href={m.file_url} target="_blank" rel="noopener noreferrer" style={{ color: '#4f46e5', fontSize: 13 }}>📎 File</a>}
+                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', flexWrap: 'wrap', gap: 8 }}>
+                  <div>
+                    <strong>{m.title}</strong>
+                    <span style={{ color: '#6b7280', fontSize: 12, marginLeft: 8 }}>[{m.material_type}]</span>
+                    {m.subject && <span style={{ color: '#4f46e5', fontSize: 12, marginLeft: 8 }}>{m.subject}</span>}
+                    <span style={{ marginLeft: 8, padding: '1px 6px', borderRadius: 4, fontSize: 11, background: m.is_published ? '#d1fae5' : '#f3f4f6', color: m.is_published ? '#065f46' : '#6b7280' }}>
+                      {m.is_published ? 'Published' : 'Draft'}
+                    </span>
+                  </div>
+                  <div style={{ display: 'flex', gap: 6 }}>
+                    <button onClick={() => handlePublishMaterial(m.id, !m.is_published)}
+                      style={{ padding: '3px 10px', fontSize: 12, border: '1px solid #d1d5db', borderRadius: 6, cursor: 'pointer', background: m.is_published ? '#fef3c7' : '#d1fae5' }}>
+                      {m.is_published ? 'Unpublish' : 'Publish'}
+                    </button>
+                    <button onClick={() => handleDeleteMaterial(m.id)}
+                      style={{ padding: '3px 10px', fontSize: 12, border: '1px solid #fca5a5', borderRadius: 6, cursor: 'pointer', background: '#fee2e2', color: '#991b1b' }}>
+                      Delete
+                    </button>
+                  </div>
+                </div>
+                {m.description && <p style={{ margin: '4px 0', color: '#6b7280', fontSize: 13 }}>{m.description}</p>}
+                {m.content && <p style={{ margin: '4px 0', color: '#374151', fontSize: 13 }}>{m.content.slice(0, 120)}{m.content.length > 120 ? '…' : ''}</p>}
+                {m.file_url && <a href={m.file_url} target="_blank" rel="noopener noreferrer" style={{ color: '#4f46e5', fontSize: 13 }}>📎 Open File</a>}
+                {m.file_size_bytes && <span style={{ color: '#9ca3af', fontSize: 12, marginLeft: 8 }}>{(m.file_size_bytes / 1024 / 1024).toFixed(2)} MB</span>}
               </li>
             ))}
           </ul>
@@ -325,9 +475,11 @@ export const TeacherDashboard: React.FC = () => {
         <div>
           <form onSubmit={handleCreateAssignment} style={formStyle} aria-label="Create assignment">
             <h2 style={formH}>Create Assignment</h2>
-            <label style={labelStyle}>Title *<input style={inputStyle} value={assignForm.title} required onChange={e => setAssignForm(f => ({ ...f, title: e.target.value }))} /></label>
-            <label style={labelStyle}>Subject *<input style={inputStyle} value={assignForm.subject} required onChange={e => setAssignForm(f => ({ ...f, subject: e.target.value }))} /></label>
-            <label style={labelStyle}>Grade Level *<input style={inputStyle} value={assignForm.grade_level} required onChange={e => setAssignForm(f => ({ ...f, grade_level: e.target.value }))} /></label>
+            <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr 1fr', gap: 10 }}>
+              <label style={labelStyle}>Title *<input style={inputStyle} value={assignForm.title} required onChange={e => setAssignForm(f => ({ ...f, title: e.target.value }))} /></label>
+              <label style={labelStyle}>Subject *<input style={inputStyle} value={assignForm.subject} required onChange={e => setAssignForm(f => ({ ...f, subject: e.target.value }))} /></label>
+              <label style={labelStyle}>Grade Level *<input style={inputStyle} value={assignForm.grade_level} required onChange={e => setAssignForm(f => ({ ...f, grade_level: e.target.value }))} /></label>
+            </div>
             <label style={labelStyle}>Deadline<input style={inputStyle} type="datetime-local" value={assignForm.deadline || ''} onChange={e => setAssignForm(f => ({ ...f, deadline: e.target.value }))} /></label>
             <label style={labelStyle}>Instructions *
               <textarea style={{ ...inputStyle, height: 100 }} value={assignForm.instructions} required onChange={e => setAssignForm(f => ({ ...f, instructions: e.target.value }))} />
@@ -402,21 +554,58 @@ export const TeacherDashboard: React.FC = () => {
       {tab === 'announce' && (
         <form onSubmit={handleAnnounce} style={formStyle} aria-label="Post announcement">
           <h2 style={formH}>Post Announcement</h2>
+          <p style={{ color: '#6b7280', fontSize: 13, marginBottom: 12 }}>Announcements are delivered to both Blind (audio) and Deaf (visual/ISL) students.</p>
           <label style={labelStyle}>Title *<input style={inputStyle} value={announceForm.title} required onChange={e => setAnnounceForm(f => ({ ...f, title: e.target.value }))} /></label>
           <label style={labelStyle}>Content *<textarea style={{ ...inputStyle, height: 100 }} value={announceForm.content} required onChange={e => setAnnounceForm(f => ({ ...f, content: e.target.value }))} /></label>
-          <label style={labelStyle}>Audio Priority
-            <select style={inputStyle} value={announceForm.audio_priority} onChange={e => setAnnounceForm(f => ({ ...f, audio_priority: e.target.value }))}>
-              {['critical', 'high', 'normal', 'low'].map(v => <option key={v}>{v}</option>)}
-            </select>
+          <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10 }}>
+            <label style={labelStyle}>Audio Priority (Blind)
+              <select style={inputStyle} value={announceForm.audio_priority} onChange={e => setAnnounceForm(f => ({ ...f, audio_priority: e.target.value }))}>
+                {['critical', 'high', 'normal', 'low'].map(v => <option key={v}>{v}</option>)}
+              </select>
+            </label>
+            <label style={labelStyle}>Visual Alert Type (Deaf)
+              <select style={inputStyle} value={announceForm.visual_alert_type} onChange={e => setAnnounceForm(f => ({ ...f, visual_alert_type: e.target.value }))}>
+                {['banner', 'subtitle', 'isl_popup'].map(v => <option key={v}>{v}</option>)}
+              </select>
+            </label>
+          </div>
+          <label style={labelStyle}>ISL Gloss (auto-generated if blank)
+            <input style={inputStyle} value={announceForm.isl_gloss} onChange={e => setAnnounceForm(f => ({ ...f, isl_gloss: e.target.value }))} />
           </label>
-          <label style={labelStyle}>Visual Alert Type
-            <select style={inputStyle} value={announceForm.visual_alert_type} onChange={e => setAnnounceForm(f => ({ ...f, visual_alert_type: e.target.value }))}>
-              {['banner', 'subtitle', 'isl_popup'].map(v => <option key={v}>{v}</option>)}
-            </select>
-          </label>
-          <label style={labelStyle}>ISL Gloss (optional)<input style={inputStyle} value={announceForm.isl_gloss} onChange={e => setAnnounceForm(f => ({ ...f, isl_gloss: e.target.value }))} /></label>
           <button type="submit" style={btnStyle}>📢 Post Announcement</button>
         </form>
+      )}
+
+      {/* ---- Parents ---- */}
+      {tab === 'parents' && (
+        <div>
+          <form onSubmit={handleNotifyParent} style={formStyle} aria-label="Send parent progress report">
+            <h2 style={formH}>👨‍👩‍👧 Send Parent Progress Report</h2>
+            <p style={{ color: '#6b7280', fontSize: 13, marginBottom: 12 }}>
+              Enter the student's DB ID or email. The parent's email is fetched securely from the database — it is never sent by the browser.
+              Students must have a parent email registered (via the registration form) for this to work.
+            </p>
+            <label style={labelStyle}>Student ID or Email *
+              <input style={inputStyle} value={parentForm.student_id} required onChange={e => setParentForm(f => ({ ...f, student_id: e.target.value }))} placeholder="2 or student@inclusia.edu" />
+            </label>
+            <label style={labelStyle}>Custom Message / Note (optional)
+              <textarea style={{ ...inputStyle, height: 80 }} value={parentForm.message} onChange={e => setParentForm(f => ({ ...f, message: e.target.value }))} placeholder="Any additional note for the parent…" />
+            </label>
+            <button type="submit" style={btnStyle}>📧 Send Progress Report</button>
+            {parentStatus && (
+              <div style={{ marginTop: 12, padding: 12, borderRadius: 8, background: parentStatus.startsWith('✅') ? '#d1fae5' : '#fef3c7', color: '#374151', fontSize: 13 }}>
+                {parentStatus}
+              </div>
+            )}
+          </form>
+          <div style={{ ...cardStyle, marginTop: 8, background: '#eff6ff', border: '1px solid #bfdbfe' }}>
+            <strong>ℹ️ How parent emails work</strong>
+            <p style={{ fontSize: 13, color: '#374151', margin: '8px 0 0 0' }}>
+              Students must register with a <code>parent_email</code> field. The teacher never manually enters the parent's email — the backend fetches it from the student record securely.
+              Reports are sent via the configured N8N webhook. Set <code>N8N_WEBHOOK_URL</code> on Render.
+            </p>
+          </div>
+        </div>
       )}
     </div>
   );
