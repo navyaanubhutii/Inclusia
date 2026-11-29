@@ -18,8 +18,8 @@ const DEFAULT_CLASSROOM = 'main_classroom';
 
 export const TeacherDashboard: React.FC = () => {
   const [currentUser, setCurrentUser] = useState<User | null>(() => getCurrentUser());
-  const [loginEmail, setLoginEmail] = useState('teacher@inclusia.edu');
-  const [loginPassword, setLoginPassword] = useState('teacher123');
+  const [loginEmail, setLoginEmail] = useState('');
+  const [loginPassword, setLoginPassword] = useState('');
   const [authLoading, setAuthLoading] = useState(false);
   const [authError, setAuthError] = useState<string | null>(null);
 
@@ -253,10 +253,6 @@ export const TeacherDashboard: React.FC = () => {
             {authLoading ? 'Authenticating…' : 'Sign In as Teacher'}
           </button>
         </form>
-        <div style={{ marginTop: 20, paddingTop: 16, borderTop: '1px solid #f3f4f6', fontSize: 12, color: '#6b7280' }}>
-          <strong>Default Teacher Account:</strong>
-          <div style={{ marginTop: 4, fontFamily: 'monospace' }}>teacher@inclusia.edu / teacher123</div>
-        </div>
       </div>
     );
   }

@@ -22,6 +22,7 @@ import {
   Layers,
   Send,
   Radio,
+  GraduationCap,
 } from 'lucide-react';
 
 const WELCOME_VOICE_PROMPT =
@@ -242,6 +243,16 @@ export const LandingPage: React.FC = () => {
             </div>
           </div>
           <div className="flex items-center gap-3">
+            <button
+              type="button"
+              onClick={() => navigate('/teacher')}
+              aria-label="Teacher Login — open the teacher portal"
+              className="inline-flex items-center gap-1.5 text-xs font-bold text-white bg-indigo-600 hover:bg-indigo-700 active:bg-indigo-800 border border-indigo-700 px-3 py-1.5 rounded-lg transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-indigo-600 focus-visible:ring-offset-1"
+            >
+              <GraduationCap className="w-3.5 h-3.5" aria-hidden="true" />
+              <span className="hidden sm:inline">Teacher Login</span>
+              <span className="sm:hidden">Teacher</span>
+            </button>
             <button
               type="button"
               onClick={() => speakWelcomeGuidance(true)}
