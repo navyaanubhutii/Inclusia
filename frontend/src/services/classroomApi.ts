@@ -3,17 +3,18 @@
  * Identity is derived server-side from the session token to prevent impersonation.
  */
 import { getAuthHeaders } from '@/services/authApi';
+import { readApiError } from '@/utils/apiError';
 
 const API_BASE = (import.meta.env.VITE_API_BASE_URL || 'http://localhost:8000/api/v1').replace(/\/+$/, '');
 
 async function req<T>(path: string, options?: RequestInit): Promise<T> {
+  const isFormData = typeof FormData !== 'undefined' && options?.body instanceof FormData;
   const res = await fetch(`${API_BASE}${path}`, {
     ...options,
-    headers: { ...getAuthHeaders(), ...(options?.headers ?? {}) },
+    headers: { ...getAuthHeaders(!isFormData), ...(options?.headers ?? {}) },
   });
   if (!res.ok) {
-    const errorData = await res.json().catch(() => ({ detail: res.statusText }));
-    throw new Error(errorData.detail || `${res.status}: Request failed`);
+    throw new Error(await readApiError(res, 'Request failed'));
   }
   return res.json() as Promise<T>;
 }

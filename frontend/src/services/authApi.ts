@@ -3,6 +3,7 @@
  * Stores JWT in localStorage and attaches Bearer tokens to authenticated requests.
  * Zero hardcoded build secrets.
  */
+import { readApiError } from '@/utils/apiError';
 
 const API_BASE = (import.meta.env.VITE_API_BASE_URL || 'http://localhost:8000/api/v1').replace(/\/+$/, '');
 
@@ -59,13 +60,19 @@ export function clearAuthSession(): void {
   }
 }
 
-export function getAuthHeaders(): HeadersInit {
+/**
+ * Return Authorization header only (without Content-Type) so multipart/FormData
+ * requests let the browser automatically set the Content-Type and boundary.
+ */
+export function getAuthOnlyHeaders(): Record<string, string> {
   const token = getAuthToken();
-  const headers: Record<string, string> = {
-    'Content-Type': 'application/json',
-  };
-  if (token) {
-    headers['Authorization'] = `Bearer ${token}`;
+  return token ? { Authorization: `Bearer ${token}` } : {};
+}
+
+export function getAuthHeaders(includeJsonContentType = true): Record<string, string> {
+  const headers = getAuthOnlyHeaders();
+  if (includeJsonContentType) {
+    headers['Content-Type'] = 'application/json';
   }
   return headers;
 }
@@ -78,8 +85,7 @@ export const authApi = {
       body: JSON.stringify({ email, password }),
     });
     if (!res.ok) {
-      const err = await res.json().catch(() => ({ detail: 'Authentication failed' }));
-      throw new Error(err.detail || 'Invalid email or password');
+      throw new Error(await readApiError(res, 'Invalid email or password'));
     }
     const data: TokenResponse = await res.json();
     setAuthSession(data.access_token, data.user);
@@ -93,8 +99,7 @@ export const authApi = {
       body: JSON.stringify(payload),
     });
     if (!res.ok) {
-      const err = await res.json().catch(() => ({ detail: 'Registration failed' }));
-      throw new Error(err.detail || 'Registration failed');
+      throw new Error(await readApiError(res, 'Registration failed'));
     }
     const data: TokenResponse = await res.json();
     setAuthSession(data.access_token, data.user);

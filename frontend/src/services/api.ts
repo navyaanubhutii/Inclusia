@@ -8,6 +8,7 @@ import {
   BlindAnnouncementView,
   DeafAnnouncementView,
 } from '@/types/api';
+import { readApiError } from '@/utils/apiError';
 
 const API_BASE_URL = (import.meta.env.VITE_API_BASE_URL || 'http://localhost:8000/api/v1').replace(/\/+$/, '');
 const ROOT_URL = API_BASE_URL.replace(/\/api\/v1$/, '');
@@ -40,13 +41,7 @@ async function request<T>(endpoint: string, options?: RequestInit): Promise<T> {
     });
 
     if (!response.ok) {
-      let errorDetail = response.statusText;
-      try {
-        const errorJson = await response.json();
-        errorDetail = errorJson.detail || errorJson.message || response.statusText;
-      } catch {
-        // Response was not JSON
-      }
+      const errorDetail = await readApiError(response, response.statusText || 'Request failed');
       throw new ApiError(response.status, `API request failed (${response.status}): ${errorDetail}`);
     }
 

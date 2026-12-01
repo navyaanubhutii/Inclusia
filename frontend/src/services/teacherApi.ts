@@ -3,17 +3,18 @@
  * Zero hardcoded tokens or VITE build secrets.
  */
 import { getAuthHeaders } from '@/services/authApi';
+import { readApiError } from '@/utils/apiError';
 
 const API_BASE = (import.meta.env.VITE_API_BASE_URL || 'http://localhost:8000/api/v1').replace(/\/+$/, '');
 
 async function tReq<T>(path: string, options?: RequestInit): Promise<T> {
+  const isFormData = typeof FormData !== 'undefined' && options?.body instanceof FormData;
   const res = await fetch(`${API_BASE}${path}`, {
     ...options,
-    headers: { ...getAuthHeaders(), ...(options?.headers ?? {}) },
+    headers: { ...getAuthHeaders(!isFormData), ...(options?.headers ?? {}) },
   });
   if (!res.ok) {
-    const errorData = await res.json().catch(() => ({ detail: res.statusText }));
-    throw new Error(errorData.detail || `${res.status}: Request failed`);
+    throw new Error(await readApiError(res, 'Request failed'));
   }
   if (res.status === 204) {
     return undefined as unknown as T;
@@ -186,17 +187,11 @@ export const teacherApi = {
     form.append('classroom_id', classroomId);
     if (description) form.append('description', description);
     if (subject) form.append('subject', subject);
-    // Note: do NOT set Content-Type header — browser sets multipart boundary automatically
-    const res = await fetch(`${API_BASE}/teacher/materials/upload`, {
+    // Note: tReq detects FormData and sends only Authorization so the browser sets multipart/form-data + boundary
+    return tReq<UploadResult>('/teacher/materials/upload', {
       method: 'POST',
-      headers: getAuthHeaders(), // only Authorization header, no Content-Type
       body: form,
     });
-    if (!res.ok) {
-      const errorData = await res.json().catch(() => ({ detail: res.statusText }));
-      throw new Error(errorData.detail || `${res.status}: Upload failed`);
-    }
-    return res.json();
   },
 
   publishMaterial: (id: number) =>
