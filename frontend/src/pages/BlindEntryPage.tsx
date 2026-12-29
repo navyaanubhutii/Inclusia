@@ -441,19 +441,19 @@ export const BlindEntryPage: React.FC = () => {
   }, []);
 
   return (
-    <div className="min-h-screen bg-ink-950 text-ink-100 flex flex-col justify-between selection:bg-indigo-600 selection:text-white">
+    <div className="min-h-screen bg-ink-950 text-ink-100 flex flex-col justify-between selection:bg-indigo-600 selection:text-white" data-inclusia-mode="blind">
       <SkipLink targetId="main-content" label="Skip to Blind audio and Braille controls" />
       <LiveAnnouncer assertiveMessage={ariaMessage} />
 
       <ModeSwitcher currentMode="blind" />
 
       {/* Main Container */}
-      <main id="main-content" tabIndex={-1} className="flex-1 max-w-5xl mx-auto w-full px-6 py-8 space-y-8">
+      <main id="main-content" tabIndex={-1} className="flex-1 max-w-5xl mx-auto w-full px-4 sm:px-6 py-7 sm:py-10 space-y-7">
         {/* Header & Status Bar */}
         <div className="border-b border-ink-800 pb-6 flex flex-wrap items-center justify-between gap-4">
           <div>
             <div className="flex items-center gap-3 mb-2">
-              <span className="w-3.5 h-3.5 rounded-full bg-indigo-500 animate-pulse" aria-hidden="true" />
+              <span className="w-3 h-3 shrink-0 rounded-full bg-indigo-400" aria-hidden="true" />
               <h1 id="blind-heading" tabIndex={-1} className="text-2xl sm:text-3xl font-black tracking-tight text-white">
                 Blind Student Experience — Audio & Braille
               </h1>
@@ -476,7 +476,7 @@ export const BlindEntryPage: React.FC = () => {
           </div>
         </div>
 
-        <nav aria-label="Blind classroom navigation" className="grid grid-cols-2 sm:grid-cols-4 gap-2">
+        <nav aria-label="Blind classroom navigation" className="inclusia-blind-nav grid grid-cols-2 sm:grid-cols-4 gap-2">
           {([
             ['Subjects','lessons-section','Subjects. Press Listen for choices, or use Tab and Enter.'],
             ['Braille','braille-input','Braille input. Press and release S, D, F, J, K, L together for a letter. Space inserts a gap, Enter reads your text, and Tab leaves the input.'],
@@ -639,7 +639,7 @@ export const BlindEntryPage: React.FC = () => {
             </div>
             <p id="braille-output" className="font-mono text-2xl text-white tracking-widest min-h-[44px] break-words">
               {brailleBuffer || (
-                <span className="text-ink-600 italic text-base">
+                <span className="text-ink-300 italic text-base">
                   (Press and release S, D, F & J, K, L together. Space for a word gap.)
                 </span>
               )}
@@ -787,3 +787,4 @@ export const BlindEntryPage: React.FC = () => {
     </div>
   );
 };
+

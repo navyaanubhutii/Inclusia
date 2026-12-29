@@ -219,13 +219,13 @@ export const DeafEntryPage: React.FC = () => {
   };
 
   return (
-    <div className="min-h-screen bg-inclusia-bg text-ink-900 flex flex-col justify-between selection:bg-teal-200">
+    <div className="min-h-screen bg-inclusia-bg text-ink-900 flex flex-col justify-between selection:bg-teal-200" data-inclusia-mode="deaf">
       <SkipLink targetId="main-content" label="Skip to Deaf Visual Controls" />
 
       <ModeSwitcher currentMode="deaf" />
 
       {/* Main Content Area */}
-      <main id="main-content" tabIndex={-1} className="flex-1 max-w-6xl mx-auto w-full px-6 py-8 space-y-8">
+      <main id="main-content" tabIndex={-1} className="flex-1 max-w-6xl mx-auto w-full px-4 sm:px-6 py-7 sm:py-10 space-y-7">
         {/* Header Bar */}
         <div className="border-b border-teal-100 pb-6 flex flex-wrap items-center justify-between gap-4">
           <div>
@@ -236,7 +236,7 @@ export const DeafEntryPage: React.FC = () => {
               </h1>
             </div>
             <p className="text-xs sm:text-sm text-ink-600 max-w-2xl">
-              Visual-first classroom. Indian Sign Language (ISL) Subject-Object-Verb glosses, real sign gestures, live captions, and zero audio dependencies.
+              Visual lessons, Indian Sign Language and live classroom captions.
             </p>
           </div>
 
@@ -257,7 +257,7 @@ export const DeafEntryPage: React.FC = () => {
 
 
         {/* Navigation Tabs */}
-        <div className="flex gap-2 border-b border-indigo-100 pb-2">
+        <div className="inclusia-deaf-nav flex flex-wrap gap-2 border-b border-teal-200 pb-3">
           <button
             type="button"
             onClick={() => setActiveTab('translate')}
@@ -296,7 +296,7 @@ export const DeafEntryPage: React.FC = () => {
         {activeTab === 'translate' && (
           <div className="space-y-8">
             {/* Input Bar & Controls */}
-            <div className="p-6 bg-white border border-teal-100 rounded-3xl shadow-sm space-y-4">
+            <div className="p-4 sm:p-6 bg-white border border-teal-200 rounded-2xl shadow-sm space-y-4">
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <span className="text-xs font-bold uppercase tracking-wider text-teal-700">
                   Input Stream (Speech, Typing, or Pasted Meet Captions)
@@ -317,7 +317,7 @@ export const DeafEntryPage: React.FC = () => {
                 )}
               </div>
 
-              <div className="flex gap-2">
+              <div className="flex flex-wrap gap-2">
                 <input
                   type="text"
                   id="isl-text-input" aria-label="Text for ISL vocabulary player"
@@ -327,7 +327,7 @@ export const DeafEntryPage: React.FC = () => {
                     handleTranslate(e.target.value);
                   }}
                   placeholder="Enter or dictate teacher speech (e.g. 'The teacher reads a book today')..."
-                  className="flex-1 px-4 py-3 bg-inclusia-bg border border-teal-200 rounded-xl text-sm font-medium focus:outline-none focus:ring-2 focus:ring-teal-500"
+                  className="flex-1 min-w-[180px] px-4 py-3 bg-inclusia-bg border border-teal-200 rounded-xl text-sm font-medium focus:outline-none focus:ring-2 focus:ring-teal-500"
                 />
                 <button
                   type="button"
@@ -369,8 +369,8 @@ export const DeafEntryPage: React.FC = () => {
               {/* Left 2 Cols: ISL SOV Structure & Token Cards */}
               <div className="lg:col-span-2 space-y-6">
                 {/* ISL SOV Gloss */}
-                <div className="p-6 bg-teal-900 text-white rounded-3xl shadow-inclusia space-y-2">
-                  <div className="flex items-center justify-between">
+                <div className="p-4 sm:p-6 bg-teal-900 text-white rounded-2xl space-y-2">
+                  <div className="flex flex-wrap gap-2 items-center justify-between">
                     <span className="text-xs font-bold uppercase tracking-wider text-teal-300">
                       Indian Sign Language (SOV) Syntax Gloss:
                     </span>
@@ -384,7 +384,7 @@ export const DeafEntryPage: React.FC = () => {
                 </div>
 
                 {/* Sign Token Cards Sequence */}
-                <div className="p-6 bg-white border border-teal-100 rounded-3xl space-y-4">
+                <div className="p-4 sm:p-6 bg-white border border-teal-200 rounded-2xl space-y-4">
                   <span className="text-xs font-bold uppercase tracking-wider text-ink-600 block">
                     Recognised Word Gestures Sequence:
                   </span>
@@ -414,7 +414,7 @@ export const DeafEntryPage: React.FC = () => {
                 </div>
 
                 {/* Board OCR Photo Input */}
-                <div className="p-6 bg-white border border-teal-100 rounded-3xl flex flex-wrap items-center justify-between gap-4">
+                <div className="p-4 sm:p-6 bg-white border border-teal-200 rounded-2xl flex flex-wrap items-center justify-between gap-4">
                   <div>
                     <h3 className="text-sm font-bold text-ink-900 flex items-center gap-2">
                       <Camera className="w-4 h-4 text-teal-600" />
@@ -443,7 +443,7 @@ export const DeafEntryPage: React.FC = () => {
               </div>
 
               {/* Right Col: Active Animated Sign Gesture Display */}
-              <div className="p-6 bg-white border-2 border-teal-300 rounded-3xl shadow-inclusia flex flex-col items-center justify-between text-center min-h-[360px]">
+              <div className="p-4 sm:p-6 bg-white border border-teal-300 rounded-2xl inclusia-panel flex flex-col items-center justify-between text-center min-h-[360px]">
                 <div className="w-full flex items-center justify-between pb-3 border-b border-teal-100">
                   <span className="text-xs font-bold text-teal-700 uppercase tracking-wider">
                     Sign Gesture Camera
@@ -492,12 +492,12 @@ export const DeafEntryPage: React.FC = () => {
             {/* Extra Classroom Tools: Search & Summarise */}
             <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
               {/* Ask the Web (Tavily) */}
-              <div className="p-6 bg-white border border-teal-100 rounded-3xl space-y-4">
+              <div className="p-4 sm:p-6 bg-white border border-teal-200 rounded-2xl space-y-4">
                 <div className="flex items-center gap-2">
                   <Search className="w-5 h-5 text-teal-600" />
                   <h3 className="text-sm font-bold text-ink-900">Ask the Web (Visual Search)</h3>
                 </div>
-                <form onSubmit={handleSearch} className="flex gap-2">
+                <form onSubmit={handleSearch} className="flex flex-wrap gap-2">
                   <input
                     type="text"
                     aria-label="Search curriculum concept" maxLength={300} required
@@ -539,7 +539,7 @@ export const DeafEntryPage: React.FC = () => {
               </div>
 
               {/* Session Summarisation */}
-              <div className="p-6 bg-white border border-teal-100 rounded-3xl space-y-4">
+              <div className="p-4 sm:p-6 bg-white border border-teal-200 rounded-2xl space-y-4">
                 <div className="flex items-center gap-2">
                   <Sparkles className="w-5 h-5 text-indigo-600" />
                   <h3 className="text-sm font-bold text-ink-900">Session AI Revision Bullets</h3>
@@ -605,7 +605,7 @@ export const DeafEntryPage: React.FC = () => {
       </main>
 
       {/* Classroom Feed */}
-      <div className="max-w-4xl mx-auto px-6 pb-8">
+      <div className="w-full max-w-6xl mx-auto px-4 sm:px-6 pb-9">
         <ClassroomFeed mode="deaf" />
       </div>
 

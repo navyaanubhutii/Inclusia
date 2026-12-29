@@ -15,7 +15,6 @@ import {
   Eye,
   ArrowRight,
   Keyboard,
-  Sparkles,
   Quote,
   ShieldCheck,
   Cpu,
@@ -219,35 +218,33 @@ export const LandingPage: React.FC = () => {
   };
 
   return (
-    <div className="min-h-screen bg-inclusia-bg text-ink-900 flex flex-col justify-between selection:bg-indigo-200">
+    <div className="min-h-screen bg-inclusia-bg text-ink-900 flex flex-col justify-between selection:bg-indigo-200" data-inclusia-mode="landing">
       <SkipLink targetId="main-content" />
       <LiveAnnouncer assertiveMessage={announcement} />
 
       {/* Top Navbar */}
-      <header className="border-b border-indigo-100 bg-white/80 backdrop-blur-md sticky top-0 z-50 px-6 py-4">
-        <div className="max-w-6xl mx-auto flex items-center justify-between">
+      <header className="inclusia-header border-b border-indigo-100 bg-white lg:sticky lg:top-0 z-50 px-4 sm:px-6 py-3">
+        <div className="max-w-6xl mx-auto flex flex-wrap items-center justify-between gap-3">
           <div className="flex items-center gap-3">
-            <div className="w-10 h-10 rounded-xl bg-indigo-600 flex items-center justify-center text-white font-extrabold shadow-md shadow-indigo-500/20">
+            <div className="inclusia-mark w-10 h-10 rounded-xl bg-indigo-700 flex items-center justify-center text-white font-extrabold">
               IN
             </div>
             <div>
               <h1 className="text-xl font-black tracking-tight text-ink-900 flex items-center gap-2">
                 Inclusia
-                <span className="text-xs font-semibold px-2 py-0.5 rounded-full bg-teal-50 text-teal-700 border border-teal-200">
-                  Open Inclusive Ed
-                </span>
+
               </h1>
               <p className="text-[11px] text-ink-500 hidden sm:block">
-                Digital classroom for Deaf & Blind students in Indian schools
+                Inclusive learning for Indian classrooms
               </p>
             </div>
           </div>
-          <div className="flex items-center gap-3">
+          <div className="flex flex-wrap items-center gap-2">
             <button
               type="button"
               onClick={() => navigate('/teacher')}
               aria-label="Teacher Login — open the teacher portal"
-              className="inline-flex items-center gap-1.5 text-xs font-bold text-white bg-indigo-600 hover:bg-indigo-700 active:bg-indigo-800 border border-indigo-700 px-3 py-1.5 rounded-lg transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-indigo-600 focus-visible:ring-offset-1"
+              className="inline-flex items-center gap-1.5 text-sm font-bold text-white bg-indigo-600 hover:bg-indigo-700 active:bg-indigo-800 border border-indigo-700 px-3 py-1.5 rounded-lg transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-indigo-600 focus-visible:ring-offset-1"
             >
               <GraduationCap className="w-3.5 h-3.5" aria-hidden="true" />
               <span className="hidden sm:inline">Teacher Login</span>
@@ -257,7 +254,7 @@ export const LandingPage: React.FC = () => {
               type="button"
               onClick={() => speakWelcomeGuidance(true)}
               aria-label="Replay welcome voice prompt"
-              className="inline-flex items-center gap-1.5 text-xs font-bold text-indigo-700 bg-indigo-50 hover:bg-indigo-100 border border-indigo-200 px-3 py-1.5 rounded-lg transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-indigo-600"
+              className="inline-flex items-center gap-1.5 text-sm font-bold text-indigo-700 bg-indigo-50 hover:bg-indigo-100 border border-indigo-200 px-3 py-1.5 rounded-lg transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-indigo-600"
             >
               <RotateCcw className="w-3.5 h-3.5" aria-hidden="true" />
               <span className="hidden sm:inline">Replay Voice Guidance</span>
@@ -275,7 +272,7 @@ export const LandingPage: React.FC = () => {
       </header>
 
       {/* Main Content */}
-      <main id="main-content" className="flex-1 max-w-6xl mx-auto px-6 py-10 w-full space-y-16">
+      <main id="main-content" className="flex-1 max-w-6xl mx-auto px-4 sm:px-6 py-8 sm:py-12 w-full space-y-9 sm:space-y-12">
         {/* Prominent Accessible Autoplay Recovery Banner */}
         {audioState === 'blocked' && (
           <div
@@ -366,23 +363,17 @@ export const LandingPage: React.FC = () => {
         )}
 
         {/* Hero Section */}
-        <section className="text-center max-w-3xl mx-auto pt-4 space-y-6">
-          <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-indigo-50 border border-indigo-200 text-indigo-700 text-xs font-bold uppercase tracking-wider">
-            <Sparkles className="w-3.5 h-3.5" aria-hidden="true" />
-            <span>Zero-Specialized Hardware Inclusive Classroom</span>
-          </div>
-
-          <h2 className="text-4xl sm:text-5xl font-black text-ink-900 tracking-tight leading-tight">
+        <section className="text-center max-w-4xl mx-auto pt-2 sm:pt-6 space-y-5">
+          <h2 className="inclusia-hero-title text-4xl sm:text-5xl lg:text-6xl font-bold text-ink-900 tracking-tight leading-tight">
             Every student deserves to learn <span className="text-indigo-600">without barriers.</span>
           </h2>
 
-          <p className="text-base sm:text-lg text-ink-600 leading-relaxed">
-            Bridging Indian classrooms for 18M+ Deaf and Blind students with real-time Indian Sign Language (ISL),
-            digital Perkins Braille chords, board OCR, and live teacher broadcasts on standard commodity devices.
+          <p className="max-w-2xl mx-auto text-base sm:text-lg text-ink-600 leading-relaxed">
+            An inclusive classroom with spoken lessons, Braille, Indian Sign Language and live teacher support — on everyday devices.
           </p>
 
           {/* Educational Quote Card */}
-          <div className="p-4 bg-white/70 border border-indigo-100 rounded-xl shadow-sm text-left flex items-start gap-3">
+          <div className="max-w-2xl mx-auto px-4 py-3 border-l-2 border-indigo-300 text-left flex items-start gap-3">
             <Quote className="w-5 h-5 text-indigo-400 shrink-0 mt-0.5" aria-hidden="true" />
             <div>
               <p className="text-sm italic text-ink-800">“{QUOTES[currentQuoteIndex].text}”</p>
@@ -396,7 +387,7 @@ export const LandingPage: React.FC = () => {
           <div
             role="note"
             aria-label="Keyboard navigation and audio guidance"
-            className="bg-white border-2 border-indigo-200/80 rounded-xl p-3 text-center text-xs sm:text-sm text-ink-700 flex flex-wrap items-center justify-center gap-3 shadow-sm"
+            className="bg-white border border-indigo-200 rounded-xl p-3 text-center text-xs sm:text-sm text-ink-700 flex flex-wrap items-center justify-center gap-2"
           >
             <div className="flex items-center gap-1.5 text-indigo-700 font-semibold">
               <Keyboard className="w-4 h-4 text-indigo-600" aria-hidden="true" />
@@ -417,12 +408,12 @@ export const LandingPage: React.FC = () => {
         </section>
 
         {/* Dual Mode Entry Cards */}
-        <section className="grid grid-cols-1 md:grid-cols-2 gap-8" aria-label="Learning Track Selector">
+        <section className="grid grid-cols-1 md:grid-cols-2 gap-4 sm:gap-6" aria-label="Learning Track Selector">
           {/* Blind Mode Card */}
           <button
             type="button"
             onClick={() => selectMode('blind')}
-            className="group text-left p-8 bg-white border-2 border-indigo-200 rounded-2xl hover:border-indigo-600 hover:shadow-inclusia focus:outline-none focus-visible:ring-4 focus-visible:ring-indigo-600 transition-all flex flex-col justify-between"
+            className="inclusia-track-card group text-left p-5 sm:p-7 bg-white border border-indigo-200 rounded-2xl hover:border-indigo-600 focus:outline-none focus-visible:ring-4 focus-visible:ring-indigo-600 transition-colors flex flex-col justify-between" data-track="blind"
             aria-label="Enter Blind Student Experience. Audio-first narration, Perkins Braille keyboard emulator, and live board OCR narration. Press Space or B to enter."
           >
             <div>
@@ -436,21 +427,21 @@ export const LandingPage: React.FC = () => {
                 </span>
               </div>
               <p className="text-sm text-ink-600 mb-6 leading-relaxed">
-                Spoken narration, priority earcons, Perkins Braille 6-dot keyboard emulator, curriculum summaries, and Groq/Gemini board image OCR narration.
+                Learn through audio, Braille and spoken classroom updates.
               </p>
 
               <div className="space-y-2 mb-6">
                 <div className="flex items-center gap-2 text-xs text-ink-700">
                   <span className="w-1.5 h-1.5 rounded-full bg-indigo-500" />
-                  <span>Virtual 6-dot Perkins keyboard chords (S D F & J K L)</span>
+                  <span>Perkins Braille keyboard (S D F & J K L)</span>
                 </div>
                 <div className="flex items-center gap-2 text-xs text-ink-700">
                   <span className="w-1.5 h-1.5 rounded-full bg-indigo-500" />
-                  <span>Real-time teacher speech WebSocket listener</span>
+                  <span>Live teacher narration</span>
                 </div>
                 <div className="flex items-center gap-2 text-xs text-ink-700">
                   <span className="w-1.5 h-1.5 rounded-full bg-indigo-500" />
-                  <span>Instant classroom session bullet summarisation</span>
+                  <span>Spoken lesson and session summaries</span>
                 </div>
               </div>
             </div>
@@ -465,7 +456,7 @@ export const LandingPage: React.FC = () => {
           <button
             type="button"
             onClick={() => selectMode('deaf')}
-            className="group text-left p-8 bg-white border-2 border-teal-200 rounded-2xl hover:border-teal-600 hover:shadow-inclusia focus:outline-none focus-visible:ring-4 focus-visible:ring-teal-600 transition-all flex flex-col justify-between"
+            className="inclusia-track-card group text-left p-5 sm:p-7 bg-white border border-teal-200 rounded-2xl hover:border-teal-600 focus:outline-none focus-visible:ring-4 focus-visible:ring-teal-600 transition-colors flex flex-col justify-between" data-track="deaf"
             aria-label="Enter Deaf Student Experience. Visual-first learning, Indian Sign Language SOV glosses, animated sign gestures, and teacher captions. Press D to enter."
           >
             <div>
@@ -479,21 +470,21 @@ export const LandingPage: React.FC = () => {
                 </span>
               </div>
               <p className="text-sm text-ink-600 mb-6 leading-relaxed">
-                Indian Sign Language (ISL) Subject-Object-Verb syntactic glossing, 250+ animated gesture tokens, live microphone captioning, and high-visibility alerts.
+                Learn visually with ISL, captions and classroom updates.
               </p>
 
               <div className="space-y-2 mb-6">
                 <div className="flex items-center gap-2 text-xs text-ink-700">
                   <span className="w-1.5 h-1.5 rounded-full bg-teal-500" />
-                  <span>Client-side SVO → SOV ISL grammar engine</span>
+                  <span>Indian Sign Language vocabulary and glosses</span>
                 </div>
                 <div className="flex items-center gap-2 text-xs text-ink-700">
                   <span className="w-1.5 h-1.5 rounded-full bg-teal-500" />
-                  <span>Real landmark Vivit sign frames & fingerspelling</span>
+                  <span>Sign frames and fingerspelling</span>
                 </div>
                 <div className="flex items-center gap-2 text-xs text-ink-700">
                   <span className="w-1.5 h-1.5 rounded-full bg-teal-500" />
-                  <span>Groq AI sentence simplifier for difficult academic text</span>
+                  <span>Simplified academic text and live captions</span>
                 </div>
               </div>
             </div>
@@ -506,24 +497,18 @@ export const LandingPage: React.FC = () => {
         </section>
 
         {/* Interactive ISL Live Demo Section */}
-        <section id="isl-demo" className="p-8 bg-white border border-indigo-100 rounded-3xl shadow-sm space-y-6">
+        <section id="isl-demo" className="inclusia-panel p-5 sm:p-8 bg-white border border-indigo-100 rounded-2xl space-y-5">
           <div className="flex flex-wrap items-center justify-between gap-4 border-b border-indigo-50 pb-4">
             <div>
-              <span className="text-xs font-bold uppercase tracking-wider text-indigo-600 block mb-1">
-                Interactive Technology Demo
-              </span>
               <h3 className="text-2xl font-black text-ink-900">
-                English & Hindi → ISL Sign Language Pipeline
+                Try Indian Sign Language
               </h3>
             </div>
-            <span className="text-xs px-3 py-1 bg-indigo-50 text-indigo-700 rounded-full font-semibold border border-indigo-200">
-              Zero Server Lag (Runs in Browser)
-            </span>
+
           </div>
 
           <p className="text-sm text-ink-600">
-            Type any sentence or pick a sample below to see Inclusia transform natural English or Hinglish into
-            Subject-Object-Verb (SOV) ISL gloss and sequence corresponding gesture cards.
+            Type a sentence or choose a sample to explore ISL gloss and gesture cards.
           </p>
 
           {/* Sample quick buttons */}
@@ -546,17 +531,18 @@ export const LandingPage: React.FC = () => {
           </div>
 
           {/* Input Form */}
-          <form onSubmit={handleDemoSubmit} className="flex gap-2">
+          <form onSubmit={handleDemoSubmit} className="flex flex-col sm:flex-row gap-2">
             <input
               type="text"
+              aria-label="Sentence for ISL demo"
               value={demoInput}
               onChange={(e) => setDemoInput(e.target.value)}
               placeholder="Type an English or Hindi sentence (e.g. 'The teacher reads a book today')..."
-              className="flex-1 px-4 py-3 text-sm bg-inclusia-bg border border-indigo-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-indigo-500 font-medium"
+              className="flex-1 min-w-0 px-4 py-3 text-sm bg-inclusia-bg border border-indigo-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-indigo-500 font-medium"
             />
             <button
               type="submit"
-              className="px-6 py-3 bg-indigo-600 hover:bg-indigo-700 text-white rounded-xl font-bold text-sm flex items-center gap-2 transition-colors shadow-sm shadow-indigo-600/30"
+              className="justify-center px-6 py-3 bg-indigo-600 hover:bg-indigo-700 text-white rounded-xl font-bold text-sm flex items-center gap-2 transition-colors shadow-sm shadow-indigo-600/30"
             >
               <span>Translate</span>
               <Send className="w-4 h-4" aria-hidden="true" />
@@ -623,34 +609,34 @@ export const LandingPage: React.FC = () => {
         </section>
 
         {/* Three Mission Pillars */}
-        <section className="grid grid-cols-1 md:grid-cols-3 gap-6">
-          <div className="p-6 bg-white border border-indigo-100 rounded-2xl shadow-sm space-y-3">
+        <section className="grid grid-cols-1 md:grid-cols-3 gap-4">
+          <div className="p-5 bg-white border border-indigo-100 rounded-xl space-y-3">
             <div className="w-10 h-10 rounded-xl bg-indigo-50 text-indigo-600 flex items-center justify-center">
               <Layers className="w-5 h-5" aria-hidden="true" />
             </div>
             <h4 className="text-base font-bold text-ink-900">Perkins Braille Emulator</h4>
             <p className="text-xs text-ink-600 leading-relaxed">
-              Turns any standard laptop keyboard into a 6-dot Perkins Brailler using chords (S D F & J K L), giving blind students tactile-aligned digital writing without costly hardware.
+              Use six keys on a laptop to write Braille.
             </p>
           </div>
 
-          <div className="p-6 bg-white border border-indigo-100 rounded-2xl shadow-sm space-y-3">
+          <div className="p-5 bg-white border border-indigo-100 rounded-xl space-y-3">
             <div className="w-10 h-10 rounded-xl bg-teal-50 text-teal-600 flex items-center justify-center">
               <Radio className="w-5 h-5" aria-hidden="true" />
             </div>
             <h4 className="text-base font-bold text-ink-900">Real-Time Classroom Broadcast</h4>
             <p className="text-xs text-ink-600 leading-relaxed">
-              Teacher speaks or uploads board notes once; Inclusia instantly broadcasts spoken earcons to blind students and animated ISL gloss to deaf students via WebSockets.
+              Receive live classroom messages as spoken or visual updates.
             </p>
           </div>
 
-          <div className="p-6 bg-white border border-indigo-100 rounded-2xl shadow-sm space-y-3">
+          <div className="p-5 bg-white border border-indigo-100 rounded-xl space-y-3">
             <div className="w-10 h-10 rounded-xl bg-indigo-50 text-indigo-600 flex items-center justify-center">
               <Cpu className="w-5 h-5" aria-hidden="true" />
             </div>
             <h4 className="text-base font-bold text-ink-900">Multimodal Board OCR</h4>
             <p className="text-xs text-ink-600 leading-relaxed">
-              Snap a photo of any chalkboard or whiteboard; Groq Llama 4 Vision extracts the handwriting and feeds both audio and visual sign streams simultaneously.
+              Read text from classroom board photos using audio or visual tools.
             </p>
           </div>
         </section>
@@ -661,10 +647,9 @@ export const LandingPage: React.FC = () => {
         <p className="font-semibold text-ink-700">
           Inclusia — Inclusive Digital Education Platform for Indian Classrooms.
         </p>
-        <p>
-          Developed for seamless access on standard hardware. Accessible via keyboard shortcuts, screen readers, and high-contrast environments.
-        </p>
+
       </footer>
     </div>
   );
 };
+
