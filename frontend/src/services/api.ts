@@ -9,6 +9,7 @@ import {
   DeafAnnouncementView,
 } from '@/types/api';
 import { readApiError } from '@/utils/apiError';
+import { getAuthOnlyHeaders } from './authApi';
 
 import { API_BASE as API_BASE_URL, API_ROOT as ROOT_URL, fetchWithTimeout } from './apiConfig';
 
@@ -117,17 +118,17 @@ export async function getAnnouncements(params?: AnnouncementFilterParams): Promi
   if (params?.limit !== undefined) searchParams.set('limit', params.limit.toString());
 
   const query = searchParams.toString();
-  return request<Announcement[]>(`/announcements${query ? `?${query}` : ''}`);
+  return request<Announcement[]>(`/announcements${query ? `?${query}` : ''}`, { headers: getAuthOnlyHeaders() });
 }
 
 export async function getBlindAnnouncements(classroomId?: string): Promise<BlindAnnouncementView[]> {
   const query = classroomId ? `?classroom_id=${encodeURIComponent(classroomId)}` : '';
-  return request<BlindAnnouncementView[]>(`/announcements/blind${query}`);
+  return request<BlindAnnouncementView[]>(`/announcements/blind${query}`, { headers: getAuthOnlyHeaders() });
 }
 
 export async function getDeafAnnouncements(classroomId?: string): Promise<DeafAnnouncementView[]> {
   const query = classroomId ? `?classroom_id=${encodeURIComponent(classroomId)}` : '';
-  return request<DeafAnnouncementView[]>(`/announcements/deaf${query}`);
+  return request<DeafAnnouncementView[]>(`/announcements/deaf${query}`, { headers: getAuthOnlyHeaders() });
 }
 
 // ---------------------------------------------------------------------------
@@ -197,23 +198,6 @@ export async function tavilySearch(query: string): Promise<TavilySearchResponse>
   }, 9000);
 }
 
-export interface NotifyParentsResponse {
-  status: string;
-  reason?: string;
-  error?: string;
-}
-
-export async function notifyParents(
-  email: string,
-  message: string,
-  studentName = 'Student'
-): Promise<NotifyParentsResponse> {
-  return request<NotifyParentsResponse>('/api/notify-parents', {
-    method: 'POST',
-    body: JSON.stringify({ email, message, student_name: studentName }),
-  });
-}
-
 export interface InclusiaConfig {
   supabaseUrl: string;
   supabaseAnonKey: string;
@@ -222,3 +206,4 @@ export interface InclusiaConfig {
 export async function getInclusiaConfig(): Promise<InclusiaConfig> {
   return request<InclusiaConfig>('/config');
 }
+

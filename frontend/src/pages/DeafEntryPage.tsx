@@ -5,6 +5,7 @@ import { StatusBadge } from '@/components/StatusBadge';
 import { SubjectLessons } from '@/components/SubjectLessons';
 import { ClassroomFeed } from '@/components/ClassroomFeed';
 import { useWebSocket } from '@/hooks/useWebSocket';
+import { useClassroomAnnouncements } from '@/hooks/useClassroomAnnouncements';
 import { useSpeechRecognition } from '@/hooks/useSpeechRecognition';
 import { searchStudentWeb, generateRevision, localRevision, type SearchOutcome } from '@/services/studentTools';
 import { revisionTranscript } from '@/utils/revisionNotes';
@@ -17,7 +18,6 @@ import {
   uploadBoardImage,
 } from '@/services/api';
 import {
-  DeafAnnouncementView,
   Lesson,
 } from '@/types/api';
 import {
@@ -30,7 +30,7 @@ import {
 } from 'lucide-react';
 
 export const DeafEntryPage: React.FC = () => {
-  const [announcements, setAnnouncements] = useState<DeafAnnouncementView[]>([]);
+  const { announcements, announcementStatus } = useClassroomAnnouncements(getDeafAnnouncements);
   const [lessons, setLessons] = useState<Lesson[]>([]);
   const [isLoading, setIsLoading] = useState<boolean>(true);
   const [apiError, setApiError] = useState<string | null>(null);
@@ -123,13 +123,7 @@ export const DeafEntryPage: React.FC = () => {
         await getHealth();
         setApiConnected(true);
 
-        const [announcementsData, lessonsData] = await Promise.all([
-          getDeafAnnouncements().catch(() => []),
-          getLessons({ limit: 100 }).catch(() => []),
-        ]);
-
-        setAnnouncements(announcementsData);
-        setLessons(lessonsData);
+        setLessons(await getLessons({ limit: 100 }).catch(() => []));
       } catch (err) {
         setApiConnected(false);
         setApiError('Classroom server unavailable. Built-in subjects still work.');
@@ -571,7 +565,7 @@ export const DeafEntryPage: React.FC = () => {
           <div className="space-y-4">
             <h2 className="text-lg font-bold text-ink-900">Classroom High-Contrast Announcements</h2>
             {announcements.length === 0 ? (
-              <p className="text-xs text-ink-500">No announcements found.</p>
+              <p role="status" className="text-xs text-ink-600">{announcementStatus}</p>
             ) : (
               announcements.map((ann) => (
                 <div key={ann.id} className="p-5 bg-white border border-teal-200 rounded-2xl space-y-2">

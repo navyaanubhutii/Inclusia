@@ -1,4 +1,5 @@
 import pytest
+import secrets
 from fastapi.testclient import TestClient
 from sqlalchemy import create_engine
 from sqlalchemy.orm import sessionmaker
@@ -8,7 +9,7 @@ from app.core.database import Base
 from app.api.deps import get_db
 from app.main import app
 from app.models.enums import AudioPriority, AlertVisualType
-from app.models.user import User
+from app.models.user import User, Classroom, ClassroomEnrollment
 from app.core.security import get_password_hash, create_access_token
 
 
@@ -38,12 +39,19 @@ def setup_database():
     with TestingSessionLocal() as db:
         teacher = User(
             id=1,
-            email="teacher_flow@inclusia.edu",
-            hashed_password=get_password_hash("pass123"),
+            email="teacher-flow@example.test",
+            hashed_password=get_password_hash(secrets.token_urlsafe(32)),
             name="Flow Teacher",
             role="teacher",
         )
-        db.add(teacher)
+        learner = User(id=2, email="student-flow@example.test",
+            hashed_password=get_password_hash(secrets.token_urlsafe(32)),
+            name="Flow Student", role="student")
+        db.add_all([teacher, learner])
+        db.flush()
+        db.add(Classroom(id="class-7-a", name="Flow class", teacher_id=teacher.id))
+        db.flush()
+        db.add(ClassroomEnrollment(classroom_id="class-7-a", student_id=learner.id))
         db.commit()
     yield
     Base.metadata.drop_all(bind=engine)
@@ -99,7 +107,7 @@ def test_lesson_lifecycle_and_distinct_views(client):
     }
 
     # 1. Create lesson (requires teacher authentication)
-    token = create_access_token({"sub": "1", "email": "teacher_flow@inclusia.edu", "role": "teacher"})
+    token = create_access_token({"sub": "1", "email": "teacher-flow@example.test", "role": "teacher"})
     res = client.post("/api/v1/lessons", json=payload, headers={"Authorization": f"Bearer {token}"})
     assert res.status_code == 201
     created_lesson = res.json()
@@ -144,21 +152,58 @@ def test_announcements_sensory_priority(client):
         "isl_gloss": "LAB TODAY ROOM 204 CHANGE NOTICE"
     }
 
-    res = client.post("/api/v1/announcements", json=announcement_payload)
+    teacher_headers = {"Authorization": "Bearer " + create_access_token({"sub": "1"})}
+    student_headers = {"Authorization": "Bearer " + create_access_token({"sub": "2"})}
+    assert client.post("/api/v1/announcements", json=announcement_payload).status_code == 401
+    assert client.post("/api/v1/announcements", json=announcement_payload, headers=student_headers).status_code == 403
+    assert client.post("/api/v1/announcements", json={**announcement_payload, "classroom_id": "another-room"},
+                       headers=teacher_headers).status_code == 403
+    res = client.post("/api/v1/announcements", json=announcement_payload, headers=teacher_headers)
     assert res.status_code == 201
+    assert res.json()["author_name"] == "Flow Teacher"
+    for suffix in ("", "/blind", "/deaf"):
+        path = "/api/v1/announcements" + suffix
+        assert client.get(path + "?classroom_id=class-7-a").status_code == 401
+        assert client.get(path + "?classroom_id=another-room", headers=student_headers).status_code == 403
+        assert client.get(path, headers=student_headers).status_code == 403
+        assert client.get(path + "?classroom_id=class-7-a", headers=student_headers).status_code == 200
+
+    for priority in (AudioPriority.LOW, AudioPriority.NORMAL, AudioPriority.HIGH):
+        response = client.post("/api/v1/announcements", json={
+            **announcement_payload, "title": priority.value,
+            "audio_priority": priority.value,
+        }, headers=teacher_headers)
+        assert response.status_code == 201
 
     # Check Blind announcements (ordered by audio queue urgency)
-    res = client.get("/api/v1/announcements/blind?classroom_id=class-7-a")
+    res = client.get("/api/v1/announcements/blind?classroom_id=class-7-a", headers=student_headers)
     assert res.status_code == 200
     blind_list = res.json()
-    assert len(blind_list) >= 1
+    assert [item["audio_priority"] for item in blind_list] == ["critical", "high", "normal", "low"]
     assert blind_list[0]["audio_priority"] == AudioPriority.CRITICAL.value
     assert "Important announcement" in blind_list[0]["spoken_text"]
 
     # Check Deaf announcements (visual banner with ISL gloss)
-    res = client.get("/api/v1/announcements/deaf?classroom_id=class-7-a")
+    res = client.get("/api/v1/announcements/deaf?classroom_id=class-7-a", headers=student_headers)
     assert res.status_code == 200
     deaf_list = res.json()
     assert len(deaf_list) >= 1
     assert deaf_list[0]["visual_alert_type"] == AlertVisualType.BANNER.value
     assert deaf_list[0]["isl_gloss"] == "LAB TODAY ROOM 204 CHANGE NOTICE"
+
+
+
+def test_blind_announcement_priority_postgresql_compilation(monkeypatch):
+    """PostgreSQL must compare enum labels as strings rather than enum = varchar."""
+    from sqlalchemy.dialects.postgresql import psycopg
+    from sqlalchemy.orm import Query
+    from app.services.announcement_service import announcement_service
+
+    statements = []
+    def capture(query):
+        statements.append(str(query.statement.compile(dialect=psycopg.dialect())))
+        return []
+    monkeypatch.setattr(Query, "all", capture)
+    with TestingSessionLocal() as db:
+        assert announcement_service.get_blind_announcements(db) == []
+    assert "CAST(classroom_announcements.audio_priority AS VARCHAR)" in statements[0]

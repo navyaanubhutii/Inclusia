@@ -726,37 +726,12 @@ async def tavily_search(request: dict):
 # ---------------------------------------------------------------------------
 @app.post("/api/notify-parents", tags=["Notifications"])
 async def notify_parents(request: dict):
-    """
-    Send a parent notification via n8n webhook.
-    POST body: { "email": "parent@example.com", "message": "...", "student_name": "..." }
-    Returns:   { "status": "sent" | "skipped" | "error" }
-    """
-    email = request.get("email", settings.NOTIFY_EMAIL).strip()
-    message = request.get("message", "").strip()
-    student_name = request.get("student_name", "Student").strip()
+    """Retired public endpoint. Parent reports require an authenticated teacher."""
+    raise HTTPException(
+        status_code=410,
+        detail="Use the authenticated /api/v1/teacher/notify-parent endpoint.",
+    )
 
-    if not message:
-        return {"status": "skipped", "reason": "Empty message"}
-
-    if not settings.N8N_WEBHOOK_URL:
-        return {"status": "skipped", "reason": "N8N_WEBHOOK_URL not configured"}
-
-    try:
-        import httpx
-        payload = {
-            "email": email,
-            "message": message,
-            "student_name": student_name,
-            "subject": f"Inclusia Classroom Update — {student_name}",
-        }
-        async with httpx.AsyncClient(timeout=10) as client:
-            resp = await client.post(settings.N8N_WEBHOOK_URL, json=payload)
-            if resp.status_code < 400:
-                return {"status": "sent"}
-            return {"status": "error", "code": resp.status_code}
-    except Exception as e:
-        print(f"n8n notification error: {e}")
-        return {"status": "error", "error": str(e)}
 
 
 if __name__ == "__main__":
