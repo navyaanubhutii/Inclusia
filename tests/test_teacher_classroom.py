@@ -791,3 +791,81 @@ def test_teacher_dashboard_new_classroom(client, auth_setup):
     assert client.get(f"/api/v1/classroom/{room}/feed", headers=student).status_code == 200
     assert client.get(f"/api/v1/teacher/materials?classroom_id={room}", headers=teacher).status_code == 200
 
+
+
+# Learning progress uses authenticated identity and classroom scope, including
+# built-in lessons that have no numeric row in the legacy lessons table.
+def test_classroom_learning_progress(client, auth_setup):
+    from app.models.progress import ClassroomLearningProgress
+    from app.models.lesson import Lesson
+    a = auth_setup
+    room = a["c1_id"]
+    endpoint = f"/api/v1/classroom/{room}/progress"
+    teacher_report = f"/api/v1/teacher/progress?classroom_id={room}"
+    headers = lambda k: {"Authorization": f"Bearer {a[k + '_token']}"}
+    payload = {"lesson_key": "math-fractions", "accessibility_mode": "blind", "sections_seen": 1, "answers": []}
+
+    with SessionLocal() as db:
+        db.query(ClassroomLearningProgress).filter_by(classroom_id=room).delete()
+        # Enroll a fresh classmate in the same room to test individual attribution.
+        peer = User(email=f"progress-{uuid.uuid4().hex}@example.test", name="Progress peer",
+                    role="student", hashed_password="unused", accessibility_mode="deaf")
+        db.add(peer)
+        db.flush()
+        db.add(ClassroomEnrollment(classroom_id=room, student_id=peer.id))
+        peer_id = peer.id
+        lesson = Lesson(title="Progress test lesson", subject="Geography", grade_level="6",
+                        content="One paragraph.\n\nAnother paragraph.", is_published=True)
+        draft = Lesson(title="Private draft", subject="English", grade_level="6",
+                       content="Draft", is_published=False)
+        db.add_all([lesson, draft])
+        db.flush()
+        lesson_id, draft_id = lesson.id, draft.id
+        db.commit()
+    peer_headers = {"Authorization": "Bearer " + create_access_token({"sub": str(peer_id)})}
+    try:
+        assert client.post(endpoint, json=payload).status_code == 401
+        assert client.post(endpoint, json=payload, headers=headers("t1")).status_code == 403
+        assert client.post(endpoint, json=payload, headers=headers("s2")).status_code == 403
+        assert client.get(teacher_report, headers=headers("t2")).status_code == 403
+        assert client.get(teacher_report, headers=headers("s1")).status_code == 403
+        assert client.post(endpoint, json={**payload, "student_id": peer_id}, headers=headers("s1")).status_code == 422
+        assert client.post(endpoint, json={**payload, "lesson_key":"nonexistent"}, headers=headers("s1")).status_code == 404
+        assert client.post(endpoint, json={**payload, "sections_seen":99}, headers=headers("s1")).status_code == 422
+
+        initial = client.get(teacher_report, headers=headers("t1")).json()
+        assert any(r["student_id"] == str(peer_id) and r["status"] == "not_started" for r in initial)
+        first = client.post(endpoint, json=payload, headers=headers("s1"))
+        assert first.status_code == 200, first.text
+        assert first.json()["completion_percentage"] == 33.33
+        assert first.json()["student_name"] == "Student One"
+        assert first.json()["quiz_score"] is None
+        partial = client.post(endpoint,json={**payload,"sections_seen":3,"answers":[1]},headers=headers("s1")).json()
+        assert partial["quiz_answered"] == 1 and partial["status"] == "in_progress"
+        zero = client.post(endpoint,json={**payload,"sections_seen":3,"answers":[0,0,0]},headers=peer_headers).json()
+        assert zero["student_id"] == str(peer_id) and zero["quiz_score"] == 0
+        complete = client.post(endpoint,json={**payload,"sections_seen":3,"answers":[1,2,1]},headers=headers("s1")).json()
+        assert complete["quiz_score"] == 100 and complete["status"] == "completed"
+        old = client.post(endpoint,json=payload,headers=headers("s1")).json()
+        assert old["completion_percentage"] == 100 and old["quiz_score"] == 100 and old["status"] == "completed"
+        lower = client.post(endpoint,json={**payload,"sections_seen":3,"answers":[0,0,0]},headers=headers("s1")).json()
+        assert lower["quiz_score"] == 100
+
+        teacher_lesson = {**payload,"lesson_key": f"teacher-{lesson_id}", "accessibility_mode": "deaf", "sections_seen":2}
+        saved = client.post(endpoint,json=teacher_lesson,headers=peer_headers).json()
+        assert saved["status"] == "completed" and saved["subject"] == "Geography" and saved["quiz_total"] == 0
+        assert client.post(endpoint,json={**teacher_lesson,"lesson_key":f"teacher-{draft_id}"},headers=peer_headers).status_code == 404
+        report = client.get(teacher_report,headers=headers("t1")).json()
+        assert {r["student_id"] for r in report} >= {str(a["s1_id"]),str(peer_id)}
+        assert any(r["student_name"] == "Progress peer" and r["lesson_title"] == "Progress test lesson" for r in report)
+        assert any(r["student_id"] == str(peer_id) and r["quiz_score"] == 0 for r in report)
+        own = client.get(endpoint,headers=headers("s1")).json()
+        assert len(own) == 1 and own[0]["student_id"] == str(a["s1_id"])
+        assert all(r["classroom_id"] == a["c2_id"] for r in client.get("/api/v1/teacher/progress",headers=headers("t2")).json())
+    finally:
+        with SessionLocal() as db:
+            db.query(ClassroomLearningProgress).filter_by(classroom_id=room).delete()
+            db.query(ClassroomEnrollment).filter_by(student_id=peer_id).delete()
+            db.query(User).filter_by(id=peer_id).delete()
+            db.query(Lesson).filter(Lesson.id.in_([lesson_id,draft_id])).delete(synchronize_session=False)
+            db.commit()

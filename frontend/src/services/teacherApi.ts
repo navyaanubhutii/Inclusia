@@ -137,13 +137,20 @@ export interface AssignmentCreate {
 }
 
 export interface StudentProgress {
-  id: number;
+  id: string;
+  classroom_id: string;
   student_id: string;
-  lesson_id: number;
+  student_name: string;
+  lesson_id: string | null;
+  lesson_title: string | null;
+  subject: string | null;
   accessibility_mode: string;
   status: string;
   completion_percentage: number;
+  quiz_answered: number;
+  quiz_total: number;
   quiz_score: number | null;
+  updated_at: string | null;
 }
 
 // --- API calls ---
@@ -223,7 +230,7 @@ export const teacherApi = {
       body: JSON.stringify(data),
     }),
 
-  getProgress: () => tReq<StudentProgress[]>('/teacher/progress'),
+  getProgress: (classroomId: string) => tReq<StudentProgress[]>('/teacher/progress?classroom_id='+encodeURIComponent(classroomId)),
 
   createAnnouncement: (data: { classroom_id?: string; title: string; content: string; audio_priority?: string; visual_alert_type?: string; isl_gloss?: string }) =>
     tReq<{ id: number; title: string; created_at: string }>('/teacher/announcements', {

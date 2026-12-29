@@ -155,11 +155,12 @@ export const ClassroomFeed: React.FC<Props> = ({
   const bgCard = isBlind ? '#1e1b4b' : '#f9fafb';
   const borderCard = isBlind ? '#4f46e5' : '#e5e7eb';
 
-  if (currentUser && !classroomId) return <section aria-label="Classroom access" style={{padding:20,background:bgCard,color:textColor,borderRadius:14}}><h2>No classroom assigned</h2><p>Ask your teacher to enroll your account. The subject learning hub is available without enrollment.</p><button type="button" onClick={handleSignOut}>Sign out</button></section>;
+  if (currentUser && !classroomId) return <section id="classroom-feed" tabIndex={-1} aria-label="Classroom access" style={{padding:20,background:bgCard,color:textColor,borderRadius:14}}><h2>No classroom assigned</h2><p>Ask your teacher to enroll your account. The subject learning hub is available without enrollment.</p><button type="button" onClick={handleSignOut}>Sign out</button></section>;
   // If student is not signed in, show an accessible sign-in panel
   if (!currentUser) {
     return (
       <section
+        id="classroom-feed" tabIndex={-1}
         aria-label="Student Classroom Sign-In"
         style={{
           marginTop: 24,
@@ -265,7 +266,7 @@ export const ClassroomFeed: React.FC<Props> = ({
   }
 
   return (
-    <section aria-label="Classroom Feed" style={{ marginTop: 24 }}>
+    <section id="classroom-feed" tabIndex={-1} aria-label="Classroom Feed" style={{ marginTop: 24 }}>
       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 16, flexWrap: 'wrap', gap: 8 }}>
         <div>
           <h2 style={{ color: textColor, fontSize: 22, fontWeight: 700, margin: 0 }}>📡 Classroom Feed</h2>
