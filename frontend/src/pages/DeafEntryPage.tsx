@@ -606,6 +606,7 @@ export const DeafEntryPage: React.FC = () => {
       {/* Footer */}
       <footer className="border-t border-teal-100 bg-white py-4 px-6 text-center text-xs text-ink-500">
         <p>Inclusia Deaf Visual Classroom — 100% Visual ISL representation, zero audio dependency.</p>
+        <p className="inclusia-credit mt-1">Built with love by Navya &lt;3</p>
       </footer>
     </div>
   );

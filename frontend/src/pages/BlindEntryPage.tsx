@@ -774,6 +774,7 @@ export const BlindEntryPage: React.FC = () => {
       {/* Footer */}
       <footer className="border-t border-ink-800 bg-ink-950 py-4 px-6 text-center text-xs text-ink-400">
         <p>Inclusia Audio & Braille Classroom</p>
+        <p className="inclusia-credit mt-1">Built with love by Navya &lt;3</p>
       </footer>
     </div>
   );

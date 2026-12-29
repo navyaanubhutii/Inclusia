@@ -1,4 +1,5 @@
 import React from 'react';
+import { BrandMark } from '@/components/BrandMark';
 import { useNavigate } from 'react-router-dom';
 import { ExperienceMode } from '@/types/accessibility';
 import { setStoredMode } from '@/utils/preferences';
@@ -29,9 +30,7 @@ export const ModeSwitcher: React.FC<ModeSwitcherProps> = ({ currentMode, onModeC
       <div className="max-w-7xl mx-auto flex flex-wrap items-center justify-between gap-3">
         <div className="flex flex-wrap items-center gap-3">
           <button type="button" aria-label="Return to Inclusia gateway" className="flex items-center gap-2 cursor-pointer focus-visible:ring-2 focus-visible:ring-indigo-600 rounded" onClick={() => handleSwitch('unset')}>
-            <span className="inclusia-mark w-9 h-9 rounded-lg bg-indigo-700 flex items-center justify-center text-white font-black text-sm">
-              IN
-            </span>
+            <BrandMark className="w-10 h-10" />
             <span className="font-bold text-lg text-ink-900 tracking-tight">
               Inclusia
             </span>

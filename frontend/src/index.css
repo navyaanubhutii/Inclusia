@@ -131,7 +131,25 @@
 }
 [data-inclusia-mode] .inclusia-header a { min-height: 44px; }
 .inclusia-header { border-bottom-color: #dfe2ea; }
-.inclusia-mark { letter-spacing: -.04em; }
+.inclusia-mark { display: block; object-fit: contain; }
+.inclusia-credit { font-weight: 600; color: #52417f; }
+[data-inclusia-mode="blind"] .inclusia-credit { color: #cbd5e1; }
+
+/* One-time, gentle brand motion. No hidden controls, looping effects, or
+   animation of the Blind Mode content. System motion preferences take priority. */
+@keyframes inclusia-brand-arrival {
+  from { transform: translateY(3px); opacity: .88; }
+  to { transform: translateY(0); opacity: 1; }
+}
+@media (prefers-reduced-motion: no-preference) {
+  [data-inclusia-mode="landing"] .inclusia-mark,
+  .inclusia-brand-intro { animation: inclusia-brand-arrival 520ms ease-out both; }
+  .inclusia-track-card { transition: border-color 180ms ease, box-shadow 180ms ease; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .inclusia-brand-intro, .inclusia-mark { animation: none !important; }
+  .inclusia-track-card { transition: none !important; }
+}
 .inclusia-hero-title { text-wrap: balance; letter-spacing: -.045em; }
 .inclusia-track-card {
   border-top: 4px solid #4338ca;
