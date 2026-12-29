@@ -9,7 +9,7 @@ from app.models.enums import (
 from app.models.lesson import Lesson, LessonBlindAdaptation, LessonDeafAdaptation
 from app.models.announcement import ClassroomAnnouncement
 from app.models.material import TeacherMaterial
-from app.models.progress import StudentProgress
+from app.models.progress import ClassroomLearningProgress, StudentProgress
 from app.models.assignment import Assignment, AssignmentSubmission
 from app.models.user import User, Classroom, ClassroomEnrollment
 
@@ -26,9 +26,11 @@ __all__ = [
     "ClassroomAnnouncement",
     "TeacherMaterial",
     "StudentProgress",
+    "ClassroomLearningProgress",
     "Assignment",
     "AssignmentSubmission",
     "User",
     "Classroom",
     "ClassroomEnrollment",
 ]
+

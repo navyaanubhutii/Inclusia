@@ -8,6 +8,8 @@ from sqlalchemy.orm import Session
 
 from app.api.deps import get_db, get_current_user, require_student, verify_classroom_membership
 from app.models.user import User
+from app.models.progress import ClassroomLearningProgress
+from app.services.learning_progress import ProgressInput, record_progress, serialize
 from app.models.announcement import ClassroomAnnouncement
 from app.models.assignment import Assignment, AssignmentSubmission
 from app.models.material import TeacherMaterial
@@ -209,3 +211,25 @@ def get_student_submissions(
 
     return query.order_by(AssignmentSubmission.submitted_at.desc()).all()
 
+
+
+# Shared lesson and quiz progress (Blind and Deaf modes).
+
+
+@router.post("/{classroom_id}/progress")
+def save_learning_progress(classroom_id: str, body: ProgressInput,
+                           db: Session = Depends(get_db), student: User = Depends(require_student)):
+    if student.role != "student":
+        raise HTTPException(403, "Student account required.")
+    verify_classroom_membership(student, classroom_id, db)
+    return serialize(record_progress(db, student, classroom_id, body), student)
+
+
+@router.get("/{classroom_id}/progress")
+def get_learning_progress(classroom_id: str, db: Session = Depends(get_db),
+                          student: User = Depends(require_student)):
+    if student.role != "student":
+        raise HTTPException(403, "Student account required.")
+    verify_classroom_membership(student, classroom_id, db)
+    rows = db.query(ClassroomLearningProgress).filter_by(classroom_id=classroom_id, student_id=student.id).all()
+    return [serialize(row, student) for row in rows]

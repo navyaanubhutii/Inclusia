@@ -18,7 +18,7 @@ import { downloadMaterialFile, externalMaterialUrl, privateMaterialPath } from '
 
 type Tab = 'dashboard' | 'lessons' | 'upload' | 'materials' | 'assignments' | 'progress' | 'announce' | 'parents';
 
-const CLASSROOM_TABS: Tab[] = ['upload','materials','assignments','announce'];
+const CLASSROOM_TABS: Tab[] = ['upload','materials','assignments','progress','announce'];
 
 export const TeacherDashboard: React.FC = () => {
   const [currentUser, setCurrentUser] = useState<User | null>(() => getCurrentUser());
@@ -121,6 +121,7 @@ export const TeacherDashboard: React.FC = () => {
     const sync = () => {
       const user = getCurrentUser();
       setCurrentUser(user);
+      setProgress([]);
       setClassroomId(getSelectedClassroom(user?.classrooms || []));
       if (!user) { setSessionChecking(false); setStats(null); setLessons([]); setMaterials([]); setAssignments([]); setProgress([]); setSelectedAssignment(null); setAuthError('Session ended. Sign in again to continue.'); }
     };
@@ -142,7 +143,7 @@ export const TeacherDashboard: React.FC = () => {
 
   const changeRoom = (room: string) => {
     setClassroomId(room); setSelectedClassroom(room);
-    setMaterials([]); setAssignments([]); setSelectedAssignment(null);
+    setMaterials([]); setAssignments([]); setProgress([]); setSelectedAssignment(null);
   };
   const createRoom = async (e: React.FormEvent) => {
     e.preventDefault(); if (roomBusy) return; setRoomBusy(true);
@@ -160,17 +161,17 @@ export const TeacherDashboard: React.FC = () => {
     catch(e) { flash(e instanceof Error ? e.message : 'Could not enroll student', true); }
     finally { setRoomBusy(false); }
   };
-  const load = useCallback(async (t: Tab) => {
+  const load = useCallback(async (t: Tab, quiet = false) => {
     if (!currentUser || !['teacher','admin'].includes(currentUser.role) || sessionChecking) return;
     const id = ++requestId.current;
     if (CLASSROOM_TABS.includes(t) && !classroomId) { setLoading(false); return; }
-    setLoading(true); setError(null);
+    if (!quiet) { setLoading(true); setError(null); }
     try {
       if (t === 'dashboard') { const data = await teacherApi.getDashboard(); if (id === requestId.current) setStats(data); }
       else if (t === 'lessons') { const data = await teacherApi.getLessons(); if (id === requestId.current) setLessons(data); }
       else if (t === 'materials') { const data = await teacherApi.getMaterials(classroomId); if (id === requestId.current) setMaterials(data); }
       else if (t === 'assignments') { const data = await teacherApi.getAssignments(classroomId); if (id === requestId.current) setAssignments(data); }
-      else if (t === 'progress') { const data = await teacherApi.getProgress(); if (id === requestId.current) setProgress(data); }
+      else if (t === 'progress') { const data = await teacherApi.getProgress(classroomId); if (id === requestId.current) setProgress(data); }
     } catch (e: unknown) {
       if (id === requestId.current) setError(e instanceof Error ? e.message : 'Request failed');
     } finally { if (id === requestId.current) setLoading(false); }
@@ -180,6 +181,12 @@ export const TeacherDashboard: React.FC = () => {
     if (currentUser) void load(tab);
     return () => { requestId.current++; };
   }, [tab, load, currentUser]);
+
+  useEffect(() => {
+    if (tab!=='progress' || !classroomId || !currentUser || sessionChecking) return;
+    const timer=window.setInterval(()=>void load('progress',true),60000);
+    return ()=>window.clearInterval(timer);
+  }, [tab,classroomId,currentUser,sessionChecking,load]);
 
   const subjectMatches = (value?: string | null) => subjectFilter === 'all' || (value && subjectFor(value)?.id === subjectFilter);
 
@@ -626,21 +633,28 @@ export const TeacherDashboard: React.FC = () => {
 
       {/* ---- Progress ---- */}
       {tab === 'progress' && (
-        <div style={{overflowX:"auto"}}><table style={{ width: '100%', borderCollapse: 'collapse' }}>
+        <div style={{overflowX:"auto"}}>
+          <div style={{display:'flex',alignItems:'center',justifyContent:'space-between',gap:12,marginBottom:12}}>
+            <h2 style={formH}>Student progress</h2>
+            <button type="button" style={btnStyle} onClick={()=>void load('progress')} disabled={loading}>Refresh</button>
+          </div>
+          {!loading && !error && !progress.some(p=>p.classroom_id===classroomId) && <p role="status">No students enrolled in this classroom yet.</p>}
+          <table style={{ width: '100%', borderCollapse: 'collapse' }}>
           <thead>
             <tr style={{ borderBottom: '2px solid #e5e7eb', textAlign: 'left' }}>
-              <th style={th}>Student</th><th style={th}>Lesson</th><th style={th}>Mode</th><th style={th}>Status</th><th style={th}>%</th><th style={th}>Quiz</th>
+              <th style={th}>Student</th><th style={th}>Lesson</th><th style={th}>Subject</th><th style={th}>Mode</th><th style={th}>Status</th><th style={th}>Lesson viewed</th><th style={th}>Quiz</th>
             </tr>
           </thead>
           <tbody>
-            {progress.map(p => (
+            {progress.filter(p=>p.classroom_id===classroomId).map(p => (
               <tr key={p.id} style={{ borderBottom: '1px solid #f3f4f6' }}>
-                <td style={td}>{p.student_id}</td>
-                <td style={td}>{p.lesson_id}</td>
+                <td style={td}>{p.student_name}</td>
+                <td style={td}>{p.lesson_title ?? "—"}</td>
+                <td style={td}>{p.subject ?? "—"}</td>
                 <td style={td}>{p.accessibility_mode}</td>
-                <td style={td}>{p.status}</td>
+                <td style={td}>{p.status==="completed"?"Completed":p.status==="in_progress"?"In progress":"No activity yet"}</td>
                 <td style={td}>{p.completion_percentage}%</td>
-                <td style={td}>{p.quiz_score ?? '—'}</td>
+                <td style={td}>{p.quiz_score!==null?`${p.quiz_score}% (best)`:p.quiz_answered>0?`${p.quiz_answered}/${p.quiz_total} answered`:p.quiz_total>0?"Not attempted":"—"}</td>
               </tr>
             ))}
           </tbody>

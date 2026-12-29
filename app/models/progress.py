@@ -1,4 +1,4 @@
-from sqlalchemy import Column, Integer, String, Float, DateTime, ForeignKey, Enum as SAEnum
+from sqlalchemy import Column, Integer, String, Float, DateTime, ForeignKey, UniqueConstraint, Enum as SAEnum
 from sqlalchemy.orm import relationship
 from sqlalchemy.sql import func
 from app.core.database import Base
@@ -40,3 +40,23 @@ class StudentProgress(Base):
     updated_at = Column(DateTime(timezone=True), server_default=func.now(), onupdate=func.now(), nullable=False)
 
     lesson = relationship("Lesson", back_populates="progress_records")
+
+
+class ClassroomLearningProgress(Base):
+    """One cumulative record per enrolled student, classroom and lesson."""
+    __tablename__ = "classroom_learning_progress"
+    __table_args__ = (UniqueConstraint("classroom_id", "student_id", "lesson_key"),)
+
+    id = Column(Integer, primary_key=True)
+    classroom_id = Column(String(100), ForeignKey("classrooms.id", ondelete="CASCADE"), nullable=False, index=True)
+    student_id = Column(Integer, ForeignKey("users.id", ondelete="CASCADE"), nullable=False, index=True)
+    lesson_key = Column(String(100), nullable=False)
+    lesson_title = Column(String(255), nullable=False)
+    subject = Column(String(100), nullable=False)
+    accessibility_mode = Column(String(20), nullable=False)
+    status = Column(String(20), nullable=False)
+    completion_percentage = Column(Float, nullable=False)
+    quiz_answered = Column(Integer, nullable=False)
+    quiz_total = Column(Integer, nullable=False)
+    quiz_score = Column(Float, nullable=True)
+    updated_at = Column(DateTime(timezone=True), server_default=func.now(), nullable=False)

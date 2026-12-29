@@ -3,9 +3,10 @@ import { ArrowLeft, BookOpen, ChevronLeft, ChevronRight, Eye, Volume2, VolumeX }
 import { SUBJECTS, TOPICS, subjectFor, type Question } from '@/data/curriculum';
 import type { Lesson } from '@/types/api';
 import { tts } from '@/utils/tts';
+import { AUTH_SESSION_EVENT, CLASSROOM_EVENT } from '@/services/apiConfig';
+import { currentProgressScope, sameScope, readProgress, saveCompletion, enqueueProgress, refreshProgress, flushProgress, hasPending, PROGRESS_EVENT } from '@/services/learningProgress';
 
 type StudyLesson = { id: string; subject: string; title: string; sections: {heading:string;text:string}[]; questions: Question[] };
-type Saved = Record<string, {score:number;total:number;completedAt:string}>;
 type Props = {
   mode: 'blind' | 'deaf';
   lessons: Lesson[];
@@ -14,14 +15,6 @@ type Props = {
   onSignPreview?: (text:string)=>void;
   onStudyText?: (text:string)=>void;
 };
-const PROGRESS_KEY = 'inclusia_learning_progress_v1';
-const readProgress = (): Saved => {
-  try {
-    const value = JSON.parse(localStorage.getItem(PROGRESS_KEY) || '{}');
-    return value && typeof value==='object' && !Array.isArray(value) ? value : {};
-  } catch { return {}; }
-};
-
 export function SubjectLessons({mode, lessons, onSpeak, onStop, onSignPreview, onStudyText}: Props) {
   const blind = mode==='blind';
   const [subject,setSubject] = useState<string|null>(null);
@@ -32,7 +25,12 @@ export function SubjectLessons({mode, lessons, onSpeak, onStop, onSignPreview, o
   const [question,setQuestion] = useState(0);
   const [answer,setAnswer] = useState<number|null>(null);
   const [score,setScore] = useState(0);
-  const [progress,setProgress] = useState<Saved>(readProgress);
+  const [scope,setScope] = useState(currentProgressScope);
+  const [progress,setProgress] = useState(()=>readProgress(currentProgressScope()));
+  const [pending,setPending] = useState(()=>{const s=currentProgressScope();return !!s&&hasPending(s);});
+  const scopeRef=useRef(scope);
+  const answersRef=useRef<number[]>([]);
+  const seenRef=useRef(1);
   const [feedback,setFeedback] = useState('');
   const stageHeading = useRef<HTMLHeadingElement>(null);
   const sectionRef = useRef<HTMLElement>(null);
@@ -73,6 +71,25 @@ export function SubjectLessons({mode, lessons, onSpeak, onStop, onSignPreview, o
   const muted=blind?'text-ink-300':'text-ink-600';
 
   useEffect(()=>()=>{if(blind)tts.stop();},[blind]);
+  useEffect(()=>{
+    const sync=()=>{
+      const next=currentProgressScope();
+      if(!sameScope(next,scopeRef.current)){
+        scopeRef.current=next;setScope(next);setActive(null);setSubject(null);setStage('read');setFeedback('');
+        answersRef.current=[];seenRef.current=1;
+      }
+      setProgress(readProgress(next));setPending(!!next&&hasPending(next));
+    };
+    const retry=()=>{sync();const s=currentProgressScope();if(s){void flushProgress(s);void refreshProgress(s);}};
+    for(const event of [AUTH_SESSION_EVENT,CLASSROOM_EVENT,'storage','online','focus'])window.addEventListener(event,retry);
+    window.addEventListener(PROGRESS_EVENT,sync);
+    retry();const timer=window.setInterval(()=>{const s=currentProgressScope();if(s)void flushProgress(s);},20000);
+    return ()=>{for(const event of [AUTH_SESSION_EVENT,CLASSROOM_EVENT,'storage','online','focus'])window.removeEventListener(event,retry);window.removeEventListener(PROGRESS_EVENT,sync);window.clearInterval(timer);};
+  },[]);
+  function track(lesson:StudyLesson,seen:number,answers:number[]=[]){
+    if(!sameScope(scopeRef.current,currentProgressScope()))return;
+    enqueueProgress(scopeRef.current,{lesson_key:lesson.id,accessibility_mode:mode,sections_seen:seen,answers:[...answers]});
+  }
   function chooseSubject(id:string) {
     const name=subjects.find(s=>s.id===id)?.name||id;
     const items=library.filter(t=>t.subject===id);
@@ -85,6 +102,7 @@ export function SubjectLessons({mode, lessons, onSpeak, onStop, onSignPreview, o
     speak('Choose a subject. '+subjects.map((s,i)=>`${i+1}. ${s.name}`).join('. '));
   }
   function openLesson(lesson:StudyLesson){
+    answersRef.current=[];seenRef.current=1;track(lesson,1);
     setActive(lesson);setSection(0);setTranscript(!blind);setStage('read');setFeedback('');setQuestion(0);setAnswer(null);setScore(0);focusHeading();
     onStudyText?.(lesson.sections[0].text);
     speak(lesson.title+'. '+lesson.sections[0].heading+'. '+lesson.sections[0].text);
@@ -97,7 +115,7 @@ export function SubjectLessons({mode, lessons, onSpeak, onStop, onSignPreview, o
     if(!active)return;
     const next=section+delta;
     if(next<0||next>=active.sections.length)return;
-    setSection(next);
+    setSection(next);seenRef.current=Math.max(seenRef.current,next+1);track(active,seenRef.current);
     onStudyText?.(active.sections[next].text);
     speak(`Part ${next+1} of ${active.sections.length}. ${active.sections[next].heading}. ${active.sections[next].text}`);
   }
@@ -106,11 +124,13 @@ export function SubjectLessons({mode, lessons, onSpeak, onStop, onSignPreview, o
   }
   function startQuiz(){
     if(!active)return;
+    answersRef.current=[];
     setStage('quiz');setQuestion(0);setScore(0);setAnswer(null);setFeedback('');focusHeading();
     readQuestion(active.questions[0],0);
   }
   function chooseAnswer(index:number){
-    if(!quiz||answer!==null)return;
+    if(!quiz||!active||answer!==null||answersRef.current.length>question)return;
+    answersRef.current.push(index);track(active,active.sections.length,answersRef.current);
     const correct=index===quiz.answer;
     setAnswer(index);setScore(s=>s+Number(correct));
     const result=(correct?'Correct. ':'Correct answer: '+quiz.options[quiz.answer]+'. ')+quiz.explanation;
@@ -120,11 +140,11 @@ export function SubjectLessons({mode, lessons, onSpeak, onStop, onSignPreview, o
   }
   function complete(finalScore:number){
     if(!active)return;
-    const next={...progress,[active.id]:{score:Math.max(finalScore,progress[active.id]?.score||0),total:active.questions.length,completedAt:new Date().toISOString()}};
-    setProgress(next);
-    try{localStorage.setItem(PROGRESS_KEY,JSON.stringify(next));}catch{/* session-only */}
+    if(!sameScope(scopeRef.current,currentProgressScope()))return;
+    setProgress(saveCompletion(scopeRef.current,active.id,finalScore,active.questions.length));
+    track(active,active.sections.length,answersRef.current);
     setStage('done');setFeedback('');focusHeading();
-    speak(active.questions.length?`Quiz complete. ${finalScore} out of ${active.questions.length}. Progress saved on this device.`:'Lesson complete. Progress saved on this device.');
+    speak((active.questions.length?`Quiz complete. ${finalScore} out of ${active.questions.length}.`:'Lesson complete.')+(scopeRef.current?' Progress saved. Sharing with your teacher.':' Progress saved on this device. Sign in before studying to share progress.'));
   }
   function nextQuestion(){
     if(!active||answer===null)return;
@@ -168,6 +188,7 @@ export function SubjectLessons({mode, lessons, onSpeak, onStop, onSignPreview, o
     </div>
     {!subject ? <>
       <h3 ref={stageHeading} tabIndex={-1} className="text-base font-bold">Choose a subject</h3>
+      {!scope && <button type="button" className={btn} onClick={()=>document.getElementById('classroom-feed')?.focus()}>Sign in to share progress</button>}
       <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
         {subjects.map((s,i)=><button type="button" key={s.id} className={btn} aria-label={blind&&i<9?`${s.name}, shortcut ${i+1}`:s.name} onClick={()=>chooseSubject(s.id)}>{blind&&i<9&&<span aria-hidden="true">{i+1}.</span>}{s.name}</button>)}
       </div>
@@ -205,9 +226,10 @@ export function SubjectLessons({mode, lessons, onSpeak, onStop, onSignPreview, o
       </>}
       {stage==='done' && <>
         {active.questions.length>0 && <p className="text-lg font-bold" role="status">{score}/{active.questions.length} correct</p>}
-        <p className={`text-sm ${muted}`}>Progress saved on this device.</p>
+        <p className={`text-sm ${muted}`}>{scope?(pending?'Progress saved on this device. Waiting to sync.':'Progress shared with your teacher.'):'Progress saved on this device. Sign in before studying to share progress.'}</p>
         <div className="flex flex-wrap gap-2"><button type="button" className={primary} onClick={backToTopics}>Next lesson</button><button type="button" className={btn} onClick={()=>openLesson(active)}>Replay lesson</button></div>
       </>}
     </>}
   </section>;
 }
+

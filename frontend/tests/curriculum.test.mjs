@@ -26,3 +26,12 @@ test('Every quiz question has valid options, an answer, and an explanation',()=>
     }
   }
 });
+
+
+test('Server grading catalog matches every published built-in lesson', async()=>{
+  const catalog=JSON.parse(await readFile(new URL('../../app/services/curriculum_progress.json',import.meta.url),'utf8'));
+  assert.deepEqual(catalog,Object.fromEntries(TOPICS.map(t=>[t.id,{
+    title:t.title,subject:SUBJECTS.find(s=>s.id===t.subject).name,sections:t.sections.length,
+    questions:t.questions.map(q=>({answer:q.answer,options:q.options.length}))
+  }])));
+});

@@ -503,27 +503,15 @@ def submit_feedback(
 # ---------------------------------------------------------------------------
 @router.get("/progress")
 def get_progress_overview(
+    classroom_id: Optional[str] = Query(None),
     db: Session = Depends(get_db),
     teacher: User = Depends(require_teacher),
 ):
-    query = db.query(StudentProgress)
-    if teacher.role != "admin":
-        classroom_ids = _teacher_classroom_ids(teacher, db)
-        student_ids = [str(row.student_id) for row in db.query(ClassroomEnrollment.student_id).filter(ClassroomEnrollment.classroom_id.in_(classroom_ids)).all()]
-        query = query.filter(StudentProgress.student_id.in_(student_ids))
-    rows = query.order_by(StudentProgress.id.desc()).limit(200).all()
-    return [
-        {
-            "id": r.id,
-            "student_id": r.student_id,
-            "lesson_id": r.lesson_id,
-            "accessibility_mode": r.accessibility_mode,
-            "status": r.status,
-            "completion_percentage": r.completion_percentage,
-            "quiz_score": r.quiz_score,
-        }
-        for r in rows
-    ]
+    from app.services.learning_progress import classroom_report
+    if classroom_id is not None:
+        verify_classroom_membership(teacher, classroom_id, db)
+        return classroom_report(db, [classroom_id])
+    return classroom_report(db, _teacher_classroom_ids(teacher, db))
 
 
 # ---------------------------------------------------------------------------
