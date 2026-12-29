@@ -22,6 +22,7 @@ An accessibility-first learning platform for Indian classrooms, bringing spoken 
 ## Table of contents
 
 - [Why Inclusia?](#why-inclusia)
+- [Origins and acknowledgements](#origins-and-acknowledgements)
 - [Try the classroom](#try-the-classroom)
 - [Features](#features)
 - [Subjects and progress](#subjects-and-progress)
@@ -40,6 +41,18 @@ A conventional classroom may expect every student to see the same board, hear th
 Inclusia takes a different approach: **the classroom is shared, but the way each learner experiences it is adaptable.** Blind learners can listen and write using a keyboard-based Braille emulator. Deaf learners can read, explore ISL vocabulary and receive visual updates. Teachers can publish resources, create assignments and understand individual progress in one dashboard.
 
 Inclusia is an educational project and a working prototype, not a replacement for qualified teachers, accessible learning materials, Braille instruction or professional ISL interpreters.
+
+## Origins and acknowledgements
+
+Inclusia is inspired by [Indriya](https://indriya-edu.vercel.app/), an inclusive classroom project developed collaboratively by the Indriya team, with Navya Anubhuti as team leader. Its focus on audio-first and visual-first learning helped shape the vision for Inclusia.
+
+Explore the [original Indriya repository](https://github.com/d3vSoup/Indriya). With gratitude to the entire Indriya team for their contributions to the original project.
+
+Inclusia continues this vision through its own subject curriculum, accessible learning workflows, teacher tools and individual student progress features.
+
+### License status
+
+No repository-wide open-source license is currently declared for Inclusia. The rights and permissions of any reused code, third-party libraries, ISL media and other assets must be respected. Attribution does not imply permission to redistribute or relicense material.
 
 ## Try the classroom
 
