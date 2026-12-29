@@ -36,13 +36,31 @@ async function wikipediaSearch(query: string): Promise<SearchResult[]> {
 }
 
 export async function searchStudentWeb(query: string): Promise<SearchOutcome> {
-  try {
+  // The browser can return real Wikipedia results even during a Render cold start.
+  // If one provider fails or returns empty, wait for the other; do not block a useful result.
+  const primary = async (): Promise<SearchOutcome> => {
     const response = await tavilySearch(query);
     const results = safeResults(response.results);
-    if (response.source === 'tavily' && results.length) return {results,source:'tavily'};
-  } catch { /* Try the public alternative even if Render is asleep. */ }
-  try { return {results:await wikipediaSearch(query),source:'wikipedia'}; }
-  catch { return {results:[],source:'unavailable'}; }
+    if (response.source === 'tavily' || response.source === 'wikipedia') return { results, source: response.source };
+    return { results: [], source: 'unavailable' };
+  };
+  const fallback = async (): Promise<SearchOutcome> => ({results: await wikipediaSearch(query), source: 'wikipedia'});
+  return new Promise(resolve => {
+    let remaining = 2;
+    let empty: SearchOutcome = {results: [], source: 'unavailable'};
+    const finish = (outcome: SearchOutcome) => {
+      if (outcome.results.length) resolve(outcome);
+      if (outcome.source !== 'unavailable') empty = outcome;
+      if (--remaining === 0) resolve(empty);
+    };
+    for (const search of [primary, fallback]) {
+      search().then(finish, () => finish({results: [], source:'unavailable'}));
+    }
+  });
+}
+
+export function localRevision(transcript: string): string {
+  return extractRevisionPoints(transcript).map(point => '• ' + point).join('\n');
 }
 
 export async function generateRevision(transcript: string): Promise<{summary:string;source:'ai'|'local'}> {
@@ -52,5 +70,6 @@ export async function generateRevision(transcript: string): Promise<{summary:str
       return {summary:response.summary.trim(),source:'ai'};
     }
   } catch { /* Offline revision is still available. */ }
-  return {summary:extractRevisionPoints(transcript).map(point=>'• '+point).join('\n'),source:'local'};
+  return {summary:localRevision(transcript),source:'local'};
 }
+

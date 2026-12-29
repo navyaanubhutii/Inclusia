@@ -1,17 +1,18 @@
 """Teacher-only endpoints — protected by Bearer JWT authentication and classroom authorization."""
-import os
-import io
 import logging
 from typing import List, Optional
+from urllib.parse import quote
+from pathlib import PurePath
 from datetime import datetime, timezone
 
 from fastapi import APIRouter, Depends, HTTPException, Query, UploadFile, File, Form, status
 from sqlalchemy.orm import Session
+from fastapi.responses import Response
 
-from app.api.deps import get_db, require_teacher, verify_classroom_membership
+from app.api.deps import get_db, get_current_user, require_teacher, verify_classroom_membership
 from app.models.user import User, Classroom, ClassroomEnrollment
 from app.models.lesson import Lesson
-from app.models.material import TeacherMaterial
+from app.models.material import TeacherMaterial, MaterialFile
 from app.models.announcement import ClassroomAnnouncement
 from app.models.assignment import Assignment, AssignmentSubmission
 from app.models.progress import StudentProgress
@@ -45,6 +46,15 @@ ALLOWED_UPLOAD_MIME_TYPES = {
     "video/webm": "video",
 }
 MAX_UPLOAD_SIZE_BYTES = 50 * 1024 * 1024  # 50 MB
+EXTENSION_MIME_TYPES = {
+    ".pdf": "application/pdf", ".ppt": "application/vnd.ms-powerpoint",
+    ".pptx": "application/vnd.openxmlformats-officedocument.presentationml.presentation",
+    ".doc": "application/msword",
+    ".docx": "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+    ".jpg": "image/jpeg", ".jpeg": "image/jpeg", ".png": "image/png", ".webp": "image/webp",
+    ".mp3": "audio/mpeg", ".wav": "audio/wav", ".ogg": "audio/ogg",
+    ".mp4": "video/mp4", ".webm": "video/webm",
+}
 
 
 def _teacher_classroom_ids(teacher: User, db: Session) -> List[str]:
@@ -250,101 +260,92 @@ async def upload_material_file(
     db: Session = Depends(get_db),
     teacher: User = Depends(require_teacher),
 ):
-    """
-    Upload a file (PDF, PPT, DOCX, image, audio, video) and store it.
-    Server-side upload to Supabase Storage via service key — key NEVER exposed to frontend.
-    Max 50 MB.
-    """
+    """Persist the file and its classroom metadata in the same transaction."""
     verify_classroom_membership(teacher, classroom_id, db)
+    title = title.strip()
+    if not title or len(title) > 255:
+        raise HTTPException(status_code=422, detail="Enter a title of 1–255 characters.")
+    subject = (subject or "").strip() or None
+    if subject and len(subject) > 100:
+        raise HTTPException(status_code=422, detail="Subject must be 100 characters or fewer.")
 
+    filename = PurePath((file.filename or "material").replace("\\", "/")).name
+    filename = "".join(c for c in filename if c.isprintable())[:255] or "material"
     mime_type = (file.content_type or "").lower().split(";")[0].strip()
+    aliases = {"audio/x-wav": "audio/wav", "audio/mp3": "audio/mpeg", "application/ogg": "audio/ogg"}
+    mime_type = aliases.get(mime_type, mime_type)
+    # Some browsers identify Office files and audio as generic binary.
+    if mime_type in ("", "application/octet-stream"):
+        mime_type = EXTENSION_MIME_TYPES.get(PurePath(filename).suffix.lower(), "")
     if mime_type not in ALLOWED_UPLOAD_MIME_TYPES:
-        raise HTTPException(
-            status_code=415,
-            detail=f"Unsupported file type '{mime_type}'. Allowed: PDF, PPT/PPTX, DOC/DOCX, images, audio, video."
-        )
+        raise HTTPException(status_code=415, detail="Unsupported file type. Choose PDF, PPT/PPTX, DOC/DOCX, image, audio or video.")
 
-    file_bytes = await file.read()
+    try:
+        file_bytes = await file.read(MAX_UPLOAD_SIZE_BYTES + 1)
+    finally:
+        await file.close()
     if not file_bytes:
         raise HTTPException(status_code=400, detail="Uploaded file is empty.")
     if len(file_bytes) > MAX_UPLOAD_SIZE_BYTES:
-        raise HTTPException(
-            status_code=413,
-            detail=f"File exceeds 50 MB limit ({len(file_bytes) / (1024*1024):.1f} MB)."
-        )
-
-    material_kind = ALLOWED_UPLOAD_MIME_TYPES[mime_type]
-    file_url: Optional[str] = None
-
-    # Upload to Supabase Storage via REST API using server-side service key
-    supabase_service_key = settings.SUPABASE_SERVICE_KEY
-    supabase_url = settings.SUPABASE_URL
-
-    if supabase_service_key and supabase_url:
-        try:
-            import httpx
-            safe_name = (file.filename or "upload").replace(" ", "_")
-            storage_path = f"teacher_materials/{teacher.id}/{int(datetime.now(timezone.utc).timestamp())}_{safe_name}"
-            bucket = "inclusia-materials"
-            upload_url = f"{supabase_url}/storage/v1/object/{bucket}/{storage_path}"
-            async with httpx.AsyncClient(timeout=30) as client_http:
-                resp = await client_http.post(
-                    upload_url,
-                    content=file_bytes,
-                    headers={
-                        "Authorization": f"Bearer {supabase_service_key}",
-                        "Content-Type": mime_type,
-                        "x-upsert": "true",
-                    },
-                )
-            if resp.status_code in (200, 201):
-                file_url = f"{supabase_url}/storage/v1/object/public/{bucket}/{storage_path}"
-            else:
-                logger.error("Supabase upload returned %s: %s", resp.status_code, resp.text[:200])
-                raise HTTPException(
-                    status_code=502,
-                    detail=f"Storage provider rejected upload ({resp.status_code}): {resp.text[:200]}"
-                )
-        except HTTPException:
-            raise
-        except Exception as e:
-            logger.error("Supabase storage upload failed: %s", e)
-            raise HTTPException(status_code=502, detail=f"Storage upload connection error: {str(e)}")
-    elif settings.APP_ENV == "test":
-        # In test mode without Supabase credentials, provide deterministic mock URL
-        file_url = f"https://mock-storage.inclusia.internal/materials/{teacher.id}/{file.filename or 'upload'}"
-    else:
-        raise HTTPException(
-            status_code=503,
-            detail="File storage is currently unconfigured. Set SUPABASE_URL and SUPABASE_SERVICE_KEY in server environment."
-        )
+        raise HTTPException(status_code=413, detail="File exceeds the 50 MB limit.")
 
     material = TeacherMaterial(
         classroom_id=classroom_id,
         teacher_id=teacher.id,
-        title=title.strip(),
+        title=title,
         description=description,
         subject=subject,
-        material_type=material_kind,
+        material_type=ALLOWED_UPLOAD_MIME_TYPES[mime_type],
         mime_type=mime_type,
         file_size_bytes=len(file_bytes),
-        file_url=file_url,
         is_published=True,
     )
-    db.add(material)
-    db.commit()
-    db.refresh(material)
-    return {
-        "id": material.id,
-        "title": material.title,
-        "material_type": material.material_type,
-        "file_url": material.file_url,
-        "mime_type": material.mime_type,
-        "file_size_bytes": material.file_size_bytes,
-        "is_published": material.is_published,
-        "created_at": material.created_at,
-        "storage_ok": file_url is not None,
-    }
+    try:
+        db.add(material)
+        db.flush()
+        material.file_url = f"{settings.API_V1_PREFIX}/teacher/materials/{material.id}/file"
+        db.add(MaterialFile(material_id=material.id, filename=filename, data=file_bytes))
+        db.flush()
+        result = {
+            "id": material.id, "title": material.title, "material_type": material.material_type,
+            "file_url": material.file_url, "mime_type": material.mime_type,
+            "file_size_bytes": material.file_size_bytes, "is_published": material.is_published,
+            "created_at": material.created_at, "storage_ok": True,
+        }
+        db.commit()
+        return result
+    except Exception:
+        db.rollback()
+        logger.exception("Could not save classroom attachment")
+        raise HTTPException(status_code=503, detail="File storage is temporarily unavailable. Please try again.")
+
+
+@router.get("/materials/{material_id}/file")
+def download_material_file(
+    material_id: int,
+    db: Session = Depends(get_db),
+    user: User = Depends(get_current_user),
+):
+    material = db.get(TeacherMaterial, material_id)
+    if not material:
+        raise HTTPException(status_code=404, detail="File not found.")
+    verify_classroom_membership(user, material.classroom_id, db)
+    if user.role == "student" and not material.is_published:
+        raise HTTPException(status_code=404, detail="File not found.")
+    attachment = db.get(MaterialFile, material_id)
+    if not attachment:
+        raise HTTPException(status_code=404, detail="File not found.")
+    # Always download as an attachment: never execute uploaded content in the app's origin.
+    return Response(
+        content=attachment.data,
+        media_type="application/octet-stream",
+        headers={
+            "Content-Disposition": "attachment; filename*=UTF-8''" + quote(attachment.filename, safe=""),
+            "Cache-Control": "private, no-store",
+            "Access-Control-Expose-Headers": "Content-Disposition",
+            "X-Content-Type-Options": "nosniff",
+        },
+    )
 
 
 @router.get("/materials/{material_id}", response_model=MaterialOut)
@@ -400,6 +401,7 @@ def delete_material(
     if not material:
         raise HTTPException(status_code=404, detail="Material not found.")
     verify_classroom_membership(teacher, material.classroom_id, db)
+    db.query(MaterialFile).filter(MaterialFile.material_id == material_id).delete()
     db.delete(material)
     db.commit()
 
@@ -640,3 +642,4 @@ async def teacher_notify_parent(
     except Exception as e:
         logger.error("Parent notify webhook error: %s", e)
         return {"status": "error", "error": str(e)}
+

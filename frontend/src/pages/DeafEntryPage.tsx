@@ -6,7 +6,7 @@ import { SubjectLessons } from '@/components/SubjectLessons';
 import { ClassroomFeed } from '@/components/ClassroomFeed';
 import { useWebSocket } from '@/hooks/useWebSocket';
 import { useSpeechRecognition } from '@/hooks/useSpeechRecognition';
-import { searchStudentWeb, generateRevision, type SearchOutcome } from '@/services/studentTools';
+import { searchStudentWeb, generateRevision, localRevision, type SearchOutcome } from '@/services/studentTools';
 import { revisionTranscript } from '@/utils/revisionNotes';
 import { processSentenceToISL, ISLProcessedSentence } from '@/utils/islEngine';
 import {
@@ -194,6 +194,7 @@ export const DeafEntryPage: React.FC = () => {
     setSearchOutcome(null);
     setIsSearching(true);
     try { setSearchOutcome(await searchStudentWeb(query)); }
+    catch { setSearchOutcome({results: [], source: 'unavailable'}); }
     finally { setIsSearching(false); }
   };
 
@@ -202,14 +203,19 @@ export const DeafEntryPage: React.FC = () => {
     setSessionSummary('');
     setSummarySource(null);
     setSummaryError('');
-    const transcript = revisionTranscript(sessionNotes.current, inputText, boardText);
+    const demo = 'The teacher reads a book in class';
+    const transcript = revisionTranscript(sessionNotes.current, inputText === demo && (sessionNotes.current.length || boardText) ? '' : inputText, boardText);
     if (!transcript) { setSummaryError('Enter lesson text or receive a teacher message first.'); return; }
+    // Revision notes appear instantly; replace only if the server returns genuine AI.
+    const local = localRevision(transcript);
+    if (!local) { setSummaryError('Add lesson text to generate revision points.'); return; }
+    setSessionSummary(local);
+    setSummarySource('local');
     setIsSummarising(true);
     try {
       const result = await generateRevision(transcript);
-      if (!result.summary) setSummaryError('No revision points yet. Add some lesson text first.');
-      else { setSessionSummary(result.summary); setSummarySource(result.source); }
-    } finally { setIsSummarising(false); }
+      if (result.source === 'ai' && result.summary) { setSessionSummary(result.summary); setSummarySource('ai'); }
+    } catch { /* Keep the already-visible local notes. */ } finally { setIsSummarising(false); }
   };
 
   return (
@@ -509,9 +515,9 @@ export const DeafEntryPage: React.FC = () => {
                   </button>
                 </form>
 
-                {searchOutcome && <div role="status" className="text-xs text-ink-700 space-y-1">
-                  <p>{searchOutcome.source==='tavily'?'Web results':searchOutcome.source==='wikipedia'?(searchResults.length?'Wikipedia results (fallback)':'No Wikipedia matches. Try another search.'):'Inline search unavailable.'}</p>
-                  {searchOutcome.source!=='tavily' && <a className="text-teal-800 underline font-semibold" href={`https://www.google.com/search?q=${encodeURIComponent(submittedQuery)}`} target="_blank" rel="noopener noreferrer">Search the wider web</a>}
+                {submittedQuery && <div role="status" className="text-xs text-ink-700 space-y-1">
+                  <p>{isSearching ? 'Finding sources…' : searchOutcome?.source==='tavily'?'Web results':searchOutcome?.source==='wikipedia'?(searchResults.length?'Wikipedia results':'No matching articles.'):'Inline results unavailable.'}</p>
+                  <a className="text-teal-800 underline font-semibold" href={`https://www.google.com/search?q=${encodeURIComponent(submittedQuery)}`} target="_blank" rel="noopener noreferrer">Open web search ↗</a>
                 </div>}
                 {searchResults.length > 0 && (
                   <div className="space-y-2 max-h-48 overflow-y-auto pr-1">
@@ -538,6 +544,7 @@ export const DeafEntryPage: React.FC = () => {
                   <Sparkles className="w-5 h-5 text-indigo-600" />
                   <h3 className="text-sm font-bold text-ink-900">Session AI Revision Bullets</h3>
                 </div>
+                <p className="text-xs text-ink-600">From your lesson, ISL text and board notes.</p>
                 <button
                   type="button"
                   onClick={handleSummarise}
@@ -550,7 +557,7 @@ export const DeafEntryPage: React.FC = () => {
                 {summaryError && <p role="status" className="text-xs text-rose-700">{summaryError}</p>}
                 {sessionSummary && (
                   <div role="status" className="p-3 bg-indigo-50 border border-indigo-100 rounded-xl text-xs text-indigo-950 whitespace-pre-wrap space-y-2">
-                    <p className="font-semibold">{summarySource==='ai'?'AI revision bullets':'Local revision notes (AI unavailable)'}</p>
+                    <p className="font-semibold">{summarySource==='ai'?'AI revision bullets':isSummarising?'Revision notes · checking AI…':'Revision notes (local)'}</p>
                     <p>{sessionSummary}</p>
                   </div>
                 )}
@@ -609,3 +616,4 @@ export const DeafEntryPage: React.FC = () => {
     </div>
   );
 };
+

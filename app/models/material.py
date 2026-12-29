@@ -1,4 +1,4 @@
-from sqlalchemy import Column, Integer, String, Text, Boolean, DateTime, ForeignKey, Enum as SAEnum
+from sqlalchemy import Column, Integer, String, Text, Boolean, DateTime, ForeignKey, LargeBinary, Enum as SAEnum
 from sqlalchemy.orm import relationship
 from sqlalchemy.sql import func
 from app.core.database import Base
@@ -32,3 +32,12 @@ class TeacherMaterial(Base):
     created_at = Column(DateTime(timezone=True), server_default=func.now(), nullable=False)
 
     lesson = relationship("Lesson", back_populates="materials")
+
+
+class MaterialFile(Base):
+    """Private attachment bytes kept separately from lightweight material lists."""
+    __tablename__ = "material_files"
+
+    material_id = Column(Integer, ForeignKey("teacher_materials.id", ondelete="CASCADE"), primary_key=True)
+    filename = Column(String(255), nullable=False)
+    data = Column(LargeBinary, nullable=False)

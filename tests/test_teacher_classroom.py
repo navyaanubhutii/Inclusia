@@ -726,11 +726,8 @@ def test_parent_notification_security_and_authorization(client, auth_setup):
     assert "does not have a parent email configured" in res_no_email.json()["detail"]
 
 
-def test_file_upload_unconfigured_storage_in_production(client, auth_setup, monkeypatch):
-    """
-    Verify that if SUPABASE credentials are not configured and APP_ENV != 'test',
-    the upload endpoint fails fast with HTTP 503 rather than creating ghost/fake records.
-    """
+def test_file_upload_without_external_storage_in_production(client, auth_setup, monkeypatch):
+    """Real database persistence and classroom isolation without external credentials."""
     from app.core.config import settings
 
     monkeypatch.setattr(settings, "APP_ENV", "production")
@@ -745,8 +742,18 @@ def test_file_upload_unconfigured_storage_in_production(client, auth_setup, monk
         files={"file": valid_pdf},
         headers=headers,
     )
-    assert res.status_code == 503
-    assert "File storage is currently unconfigured" in res.json()["detail"]
+    assert res.status_code == 201, res.text
+    result = res.json()
+    file_url = result["file_url"]
+    assert result["storage_ok"]
+    other_teacher = {"Authorization": f"Bearer {auth_setup['t2_token']}"}
+    other_student = {"Authorization": f"Bearer {auth_setup['s2_token']}"}
+    try:
+        assert client.get(file_url, headers=headers).content == valid_pdf[1]
+        assert client.get(file_url, headers=other_teacher).status_code == 403
+        assert client.get(file_url, headers=other_student).status_code == 403
+    finally:
+        assert client.delete(f"/api/v1/teacher/materials/{result['id']}", headers=headers).status_code == 204
 
 
 
@@ -783,3 +790,4 @@ def test_teacher_dashboard_new_classroom(client, auth_setup):
     assert room in client.get("/api/v1/auth/me", headers=student).json()["classrooms"]
     assert client.get(f"/api/v1/classroom/{room}/feed", headers=student).status_code == 200
     assert client.get(f"/api/v1/teacher/materials?classroom_id={room}", headers=teacher).status_code == 200
+

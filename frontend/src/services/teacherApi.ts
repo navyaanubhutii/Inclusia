@@ -7,12 +7,12 @@ import { readApiError } from '@/utils/apiError';
 
 import { API_BASE, HttpError, fetchWithTimeout } from './apiConfig';
 
-async function tReq<T>(path: string, options?: RequestInit): Promise<T> {
+async function tReq<T>(path: string, options?: RequestInit, timeout?: number): Promise<T> {
   const isFormData = typeof FormData !== 'undefined' && options?.body instanceof FormData;
   const res = await fetchWithTimeout(`${API_BASE}${path}`, {
     ...options,
     headers: { ...getAuthHeaders(!isFormData), ...(options?.headers ?? {}) },
-  });
+  }, timeout);
   if (!res.ok) {
     if (res.status === 401) clearAuthSession();
     throw new HttpError(res.status, await readApiError(res, 'Request failed'));
@@ -192,7 +192,7 @@ export const teacherApi = {
     return tReq<UploadResult>('/teacher/materials/upload', {
       method: 'POST',
       body: form,
-    });
+    }, 120000);
   },
 
   publishMaterial: (id: number) =>
@@ -239,3 +239,4 @@ export const teacherApi = {
       body: JSON.stringify(data),
     }),
 };
+

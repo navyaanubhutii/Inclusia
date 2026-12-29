@@ -8,8 +8,10 @@ import {
   classroomApi,
   ClassroomFeed as FeedData,
   ClassroomAssignment,
+  ClassroomMaterial,
 } from '@/services/classroomApi';
 import { authApi, getCurrentUser, User } from '@/services/authApi';
+import { downloadMaterialFile, externalMaterialUrl, privateMaterialPath } from '@/services/materialFiles';
 
 interface Props {
   classroomId?: string;
@@ -50,11 +52,14 @@ export const ClassroomFeed: React.FC<Props> = ({
   const [authError, setAuthError] = useState<string | null>(null);
 
   const [feed, setFeed] = useState<FeedData | null>(null);
+  const [materials, setMaterials] = useState<ClassroomMaterial[]>([]);
+  const [fileMessage, setFileMessage] = useState('');
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [submitState, setSubmitState] = useState<Record<number, { text: string; status: 'idle' | 'submitting' | 'done' | 'error'; msg?: string }>>({});
   const [selectedAssignment, setSelectedAssignment] = useState<ClassroomAssignment | null>(null);
   const announcedRef = useRef<Set<number>>(new Set());
+  const feedRequest = useRef(0);
 
   const handleStudentLogin = async (emailToUse?: string, passwordToUse?: string) => {
     const e = emailToUse || loginEmail;
@@ -85,6 +90,8 @@ export const ClassroomFeed: React.FC<Props> = ({
     authApi.logout();
     setCurrentUser(null);
     setFeed(null);
+    setMaterials([]);
+    setFileMessage('');
     if (mode === 'blind') {
       speak('Signed out of classroom.');
     }
@@ -92,11 +99,14 @@ export const ClassroomFeed: React.FC<Props> = ({
 
   const loadFeed = useCallback(async () => {
     if (!currentUser || !classroomId) return;
+    const request = ++feedRequest.current;
     setLoading(true);
     setError(null);
     try {
-      const data = await classroomApi.getFeed(classroomId);
+      const [data, attachments] = await Promise.all([classroomApi.getFeed(classroomId), classroomApi.getMaterials(classroomId).catch(() => [])]);
+      if (request !== feedRequest.current) return;
       setFeed(data);
+      setMaterials(attachments.filter(m => m.file_url && m.is_published !== false));
       // Auto-speak new announcements for blind mode
       if (mode === 'blind') {
         for (const ann of data.announcements) {
@@ -107,17 +117,18 @@ export const ClassroomFeed: React.FC<Props> = ({
         }
       }
     } catch (e: unknown) {
-      setError(e instanceof Error ? e.message : 'Failed to load classroom feed');
+      if (request === feedRequest.current) setError(e instanceof Error ? e.message : 'Failed to load classroom feed');
     } finally {
-      setLoading(false);
+      if (request === feedRequest.current) setLoading(false);
     }
   }, [classroomId, mode, currentUser]);
 
   useEffect(() => {
+    setFeed(null); setMaterials([]); setFileMessage('');
     if (currentUser && classroomId) {
       loadFeed();
       const interval = setInterval(loadFeed, 60_000);
-      return () => clearInterval(interval);
+      return () => { ++feedRequest.current; clearInterval(interval); };
     }
   }, [loadFeed, currentUser, classroomId]);
 
@@ -311,6 +322,21 @@ export const ClassroomFeed: React.FC<Props> = ({
             </div>
           )}
 
+          {materials.length > 0 && <div style={{ marginTop: 20 }}>
+            <h3 style={{ color: isBlind ? '#a5b4fc' : '#4f46e5', fontSize: 16 }}>Teaching files</h3>
+            {materials.map(m => <div key={m.id} style={{background:bgCard, border:`1px solid ${borderCard}`, borderRadius:10, padding:12, marginBottom:8}}>
+              <strong>{m.title}</strong>
+              {m.description && <p>{m.description}</p>}
+              {m.accessibility_notes && <p>{m.accessibility_notes}</p>}
+              {isBlind && <button type="button" onClick={() => speak([m.title, m.description, m.accessibility_notes].filter(Boolean).join('. '))}>Listen to details</button>}
+              {privateMaterialPath(m.file_url) ? <button type="button" style={{padding:8, color:isBlind?'#c7d2fe':'#4f46e5', textDecoration:'underline'}} onClick={async () => {
+                try { await downloadMaterialFile(m.id,m.title); setFileMessage('File downloaded.'); if (isBlind) speak('File downloaded.'); }
+                catch { setFileMessage('File download failed. Please try again.'); if (isBlind) speak('File download failed. Please try again.'); }
+              }}>Download {m.title}</button> : externalMaterialUrl(m.file_url) && <a href={externalMaterialUrl(m.file_url)} target="_blank" rel="noopener noreferrer" style={{color:isBlind?'#c7d2fe':'#4f46e5',textDecoration:'underline'}}>Open {m.title}</a>}
+            </div>)}
+            <p role="status">{fileMessage}</p>
+          </div>}
+
           {/* Assignments */}
           {feed.assignments.length > 0 && (
             <div style={{ marginTop: 20 }}>
@@ -390,7 +416,7 @@ export const ClassroomFeed: React.FC<Props> = ({
             </div>
           )}
 
-          {feed.announcements.length === 0 && feed.assignments.length === 0 && (
+          {feed.announcements.length === 0 && feed.assignments.length === 0 && materials.length === 0 && (
             <p style={{ color: isBlind ? '#6b7280' : '#9ca3af' }}>No classroom updates yet.</p>
           )}
         </>
@@ -400,3 +426,4 @@ export const ClassroomFeed: React.FC<Props> = ({
 };
 
 export default ClassroomFeed;
+

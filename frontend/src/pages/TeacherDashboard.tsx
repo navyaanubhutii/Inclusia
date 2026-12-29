@@ -14,6 +14,7 @@ import {
   StudentProgress,
 } from '@/services/teacherApi';
 import { authApi, getCurrentUser, User } from '@/services/authApi';
+import { downloadMaterialFile, externalMaterialUrl, privateMaterialPath } from '@/services/materialFiles';
 
 type Tab = 'dashboard' | 'lessons' | 'upload' | 'materials' | 'assignments' | 'progress' | 'announce' | 'parents';
 
@@ -208,11 +209,13 @@ export const TeacherDashboard: React.FC = () => {
     if (!classroomId) { flash('Choose a classroom first.', true); return; }
     if (!uploadFile) { flash('Please select a file.', true); return; }
     if (!uploadTitle.trim()) { flash('Please enter a title.', true); return; }
+    if (!uploadFile.size) { flash('Choose a non-empty file.', true); return; }
     if (uploadFile.size > 50 * 1024 * 1024) { flash('Choose a file smaller than 50 MB.', true); return; }
     setUploadProgress('Uploading…');
     try {
       const result = await teacherApi.uploadMaterialFile(uploadFile, uploadTitle.trim(), classroomId, uploadDescription || undefined, uploadSubject || undefined);
-      flash(result.storage_ok ? `File '${result.title}' uploaded successfully.` : 'Material saved, but file storage was not confirmed. Check the storage configuration.');
+      if (!result.storage_ok || !result.file_url) { flash('File storage not confirmed. Please try again.', true); return; }
+      flash(`File '${result.title}' uploaded successfully. View it in Materials.`);
       setUploadTitle('');
       setUploadSubject('');
       setUploadDescription('');
@@ -475,11 +478,11 @@ export const TeacherDashboard: React.FC = () => {
             <h2 style={formH}>📤 Upload Teaching Material</h2>
             <p style={{ color: '#6b7280', fontSize: 13, marginBottom: 12 }}>
               Upload PDF, PPT/PPTX, DOC/DOCX, images, audio, or video (max 50 MB).
-              File is stored server-side — no API keys exposed to browser.
+              Files are saved in your selected classroom.
             </p>
             <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit,minmax(150px,1fr))', gap: 10 }}>
-              <label style={labelStyle}>Title *<input style={inputStyle} value={uploadTitle} required onChange={e => setUploadTitle(e.target.value)} /></label>
-              <label style={labelStyle}>Subject<input style={inputStyle} list="subject-options" value={uploadSubject} onChange={e => setUploadSubject(e.target.value)} /></label>
+              <label style={labelStyle}>Title *<input style={inputStyle} value={uploadTitle} maxLength={255} required onChange={e => setUploadTitle(e.target.value)} /></label>
+              <label style={labelStyle}>Subject<input style={inputStyle} list="subject-options" value={uploadSubject} maxLength={100} onChange={e => setUploadSubject(e.target.value)} /></label>
             </div>
             <label style={labelStyle}>Description
               <input style={inputStyle} value={uploadDescription} onChange={e => setUploadDescription(e.target.value)} />
@@ -494,7 +497,7 @@ export const TeacherDashboard: React.FC = () => {
                 Selected: <strong>{uploadFile.name}</strong> ({(uploadFile.size / 1024 / 1024).toFixed(2)} MB)
               </div>
             )}
-            {uploadProgress && <p style={{ color: '#4f46e5', fontWeight: 600 }}>{uploadProgress}</p>}
+            {uploadProgress && <p role="status" style={{ color: '#4f46e5', fontWeight: 600 }}>{uploadProgress}</p>}
             <button type="submit" style={btnStyle} disabled={!!uploadProgress}>
               {uploadProgress ? 'Uploading…' : '📤 Upload File'}
             </button>
@@ -553,7 +556,10 @@ export const TeacherDashboard: React.FC = () => {
                 </div>
                 {m.description && <p style={{ margin: '4px 0', color: '#6b7280', fontSize: 13 }}>{m.description}</p>}
                 {m.content && <p style={{ margin: '4px 0', color: '#374151', fontSize: 13 }}>{m.content.slice(0, 120)}{m.content.length > 120 ? '…' : ''}</p>}
-                {m.file_url && <a href={m.file_url} target="_blank" rel="noopener noreferrer" style={{ color: '#4f46e5', fontSize: 13 }}>📎 Open File</a>}
+                {privateMaterialPath(m.file_url) ? <button type="button" style={{color:'#4f46e5', fontSize:13, textDecoration:'underline'}} onClick={async () => {
+                  try { await downloadMaterialFile(m.id, m.title); flash('File downloaded.'); }
+                  catch(e) { flash(e instanceof Error ? e.message : 'File download failed.', true); }
+                }}>📎 Download {m.title}</button> : externalMaterialUrl(m.file_url) && <a href={externalMaterialUrl(m.file_url)} target="_blank" rel="noopener noreferrer" style={{ color: '#4f46e5', fontSize: 13 }}>📎 Open File</a>}
                 {m.file_size_bytes && <span style={{ color: '#9ca3af', fontSize: 12, marginLeft: 8 }}>{(m.file_size_bytes / 1024 / 1024).toFixed(2)} MB</span>}
               </li>
             ))}
@@ -722,3 +728,4 @@ const inputStyle: React.CSSProperties = { padding: '8px 10px', border: '1px soli
 const btnStyle: React.CSSProperties = { padding: '10px 20px', background: '#4f46e5', color: '#fff', border: 'none', borderRadius: 8, cursor: 'pointer', fontWeight: 600 };
 
 export default TeacherDashboard;
+

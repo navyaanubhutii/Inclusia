@@ -53,6 +53,8 @@ export interface ClassroomMaterial {
   classroom_id: string;
   lesson_id: number | null;
   title: string;
+  description?: string | null;
+  is_published?: boolean;
   material_type: string;
   content: string | null;
   file_url: string | null;
@@ -100,3 +102,4 @@ export const classroomApi = {
   getMySubmissions: (classroomId: string) =>
     req<StudentSubmission[]>(`/classroom/${encodeURIComponent(classroomId)}/submissions`),
 };
+

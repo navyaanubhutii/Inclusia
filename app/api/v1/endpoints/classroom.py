@@ -158,9 +158,11 @@ def list_materials_for_classroom(
 ):
     """List shared lecture materials within authorized classroom."""
     verify_classroom_membership(user, classroom_id, db)
+    query = db.query(TeacherMaterial).filter(TeacherMaterial.classroom_id == classroom_id)
+    if user.role == "student":
+        query = query.filter(TeacherMaterial.is_published.is_(True))
     return (
-        db.query(TeacherMaterial)
-        .filter(TeacherMaterial.classroom_id == classroom_id)
+        query
         .order_by(TeacherMaterial.created_at.desc())
         .all()
     )
@@ -206,3 +208,4 @@ def get_student_submissions(
         )
 
     return query.order_by(AssignmentSubmission.submitted_at.desc()).all()
+

@@ -50,13 +50,16 @@ def test_sentence_simplification_fallback(client):
 
 
 def test_lesson_summarise_validation(client):
-    # Short input rejected
-    res_short = client.post("/api/summarise", json={"transcript": "short"})
+    # Empty input rejected
+    res_short = client.post("/api/summarise", json={"transcript": ""})
     assert res_short.status_code == 200
     assert res_short.json()["source"] == "error"
 
 
-def test_tavily_search_safe_handling(client):
+def test_tavily_search_safe_handling(client, monkeypatch):
+    from unittest.mock import AsyncMock
+    monkeypatch.setattr("app.main.settings.TAVILY_API_KEY", "")
+    monkeypatch.setattr("app.main.wikipedia_search", AsyncMock(return_value={"results": [], "source": "wikipedia"}))
     # Empty query
     res_empty = client.post("/api/tavily-search", json={"query": ""})
     assert res_empty.status_code == 200
@@ -259,7 +262,8 @@ def test_revision_provider_success_and_failure(client, monkeypatch):
     assert complete.call_args.kwargs["model"] == "openai/gpt-oss-20b"
     complete.side_effect = RuntimeError("provider credentials must not be echoed")
     result = client.post("/api/summarise", json={"transcript": transcript}).json()
-    assert result["source"] == "error"
+    assert result["source"] == "local"
+    assert transcript in result["summary"]
     assert "credentials" not in str(result)
 
 
@@ -273,7 +277,7 @@ def test_search_provider_http_failure(client, monkeypatch):
     fake_client.post = AsyncMock(return_value=httpx.Response(401, json={"error":"invalid key"}, request=httpx.Request("POST","https://api.tavily.com/search")))
     monkeypatch.setattr("httpx.AsyncClient", lambda **kwargs: fake_client)
     result = client.post("/api/tavily-search", json={"query":"photosynthesis"}).json()
-    assert result["source"] == "error"
+    assert result["source"] == "unavailable"
     assert result["results"] == []
     assert "invalid key" not in str(result)
 
@@ -294,3 +298,62 @@ def test_search_provider_success_filters_invalid_urls(client, monkeypatch):
     assert result["source"] == "tavily"
     assert len(result["results"]) == 1
     assert result["results"][0]["title"] == "Photosynthesis"
+
+
+
+def test_search_without_key_returns_actual_wikimedia_results(client, monkeypatch):
+    import httpx
+    from unittest.mock import AsyncMock, MagicMock
+    monkeypatch.setattr("app.main.settings.TAVILY_API_KEY", "")
+    fake = MagicMock()
+    fake.__aenter__ = AsyncMock(return_value=fake)
+    fake.__aexit__ = AsyncMock(return_value=None)
+    fake.get = AsyncMock(return_value=httpx.Response(200, json={"query":{"search":[
+        {"title":"Photosynthesis","pageid":592,"snippet":"Plants use <span>sunlight</span> &amp; water."}
+    ]}}, request=httpx.Request("GET","https://en.wikipedia.org/w/api.php")))
+    monkeypatch.setattr("httpx.AsyncClient", lambda **kwargs: fake)
+    result = client.post("/api/tavily-search", json={"query":"photosynthesis"}).json()
+    assert result == {"source":"wikipedia","results":[{"title":"Photosynthesis","url":"https://en.wikipedia.org/?curid=592","content":"Plants use sunlight & water."}]}
+
+
+def test_local_revision_without_keys(client, monkeypatch):
+    monkeypatch.setattr("app.main.groq_client", None)
+    resp = client.post("/api/summarise", json={"transcript":"Roots absorb water. Leaves absorb sunlight. Roots absorb water."})
+    assert resp.status_code == 200
+    assert resp.json() == {"source":"local","summary":"• Roots absorb water.\n• Leaves absorb sunlight."}
+
+
+def test_material_upload_download_and_permissions(client):
+    def headers(email, password):
+        response = client.post("/api/v1/auth/login", json={"email":email,"password":password})
+        assert response.status_code == 200, response.text
+        return {"Authorization":"Bearer " + response.json()["access_token"]}
+    teacher = headers("teacher@inclusia.edu","teacher123")
+    learner = headers("deaf_student@inclusia.edu","student123")
+    body = b"%PDF-1.4 test classroom attachment"
+    data = {"title":"Physics notes","subject":"Science","classroom_id":"main_classroom","description":"A physics lesson"}
+    path = "/api/v1/teacher/materials/upload"
+    resp = client.post(path, data=data, files={"file":("Physics notes.pdf", body, "application/octet-stream")}, headers=teacher)
+    assert resp.status_code == 201, resp.text
+    material = resp.json()
+    assert material["storage_ok"] is True
+    assert material["mime_type"] == "application/pdf"
+    url = material["file_url"]
+    assert client.get(url).status_code == 401
+    assert client.get(url, headers=teacher).content == body
+    student_download = client.get(url, headers=learner)
+    assert student_download.content == body
+    assert student_download.headers["content-disposition"].endswith("Physics%20notes.pdf")
+    assert student_download.headers["cache-control"] == "private, no-store"
+    base = f"/api/v1/teacher/materials/{material['id']}"
+    try:
+        assert client.patch(base+"/unpublish", headers=teacher).status_code == 200
+        assert client.get(url, headers=learner).status_code == 404
+        assert all(m["id"] != material["id"] for m in client.get("/api/v1/classroom/main_classroom/materials", headers=learner).json())
+        assert client.get(url, headers=teacher).content == body
+        assert client.post(path, data=data, files={"file":("empty.pdf",b"","application/pdf")}, headers=teacher).status_code == 400
+        assert client.post(path, data=data, files={"file":("script.html",b"<html>","text/html")}, headers=teacher).status_code == 415
+        assert client.post(path, data=data, files={"file":("lesson.pdf",body,"application/pdf")}, headers=learner).status_code == 403
+    finally:
+        assert client.delete(base, headers=teacher).status_code == 204
+    assert client.get(url, headers=teacher).status_code == 404
