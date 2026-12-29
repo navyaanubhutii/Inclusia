@@ -1,26 +1,24 @@
-import { Link } from 'react-router-dom';
 import React, { useEffect, useState, useRef, useCallback } from 'react';
 import { ModeSwitcher } from '@/components/ModeSwitcher';
 import { SkipLink } from '@/components/SkipLink';
 import { StatusBadge } from '@/components/StatusBadge';
+import { SubjectLessons } from '@/components/SubjectLessons';
 import { ClassroomFeed } from '@/components/ClassroomFeed';
 import { useWebSocket } from '@/hooks/useWebSocket';
 import { useSpeechRecognition } from '@/hooks/useSpeechRecognition';
+import { searchStudentWeb, generateRevision, localRevision, type SearchOutcome } from '@/services/studentTools';
+import { revisionTranscript } from '@/utils/revisionNotes';
 import { processSentenceToISL, ISLProcessedSentence } from '@/utils/islEngine';
 import {
   getDeafAnnouncements,
   getLessons,
-  getDeafLesson,
   getHealth,
   simplifySentence,
-  summariseLesson,
   uploadBoardImage,
-  tavilySearch,
 } from '@/services/api';
 import {
   DeafAnnouncementView,
   Lesson,
-  DeafLessonView,
 } from '@/types/api';
 import {
   Mic,
@@ -29,13 +27,11 @@ import {
   Camera,
   Search,
   Radio,
-  ChevronRight,
 } from 'lucide-react';
 
 export const DeafEntryPage: React.FC = () => {
   const [announcements, setAnnouncements] = useState<DeafAnnouncementView[]>([]);
   const [lessons, setLessons] = useState<Lesson[]>([]);
-  const [selectedLesson, setSelectedLesson] = useState<DeafLessonView | null>(null);
   const [isLoading, setIsLoading] = useState<boolean>(true);
   const [apiError, setApiError] = useState<string | null>(null);
   const [apiConnected, setApiConnected] = useState<boolean | null>(null);
@@ -57,12 +53,21 @@ export const DeafEntryPage: React.FC = () => {
 
   // Tavily Search State
   const [searchQuery, setSearchQuery] = useState<string>('');
-  const [searchResults, setSearchResults] = useState<Array<{ title: string; url: string; content: string }>>([]);
+  const [searchOutcome, setSearchOutcome] = useState<SearchOutcome | null>(null);
+  const [submittedQuery, setSubmittedQuery] = useState('');
+  const searchResults = searchOutcome?.results || [];
   const [isSearching, setIsSearching] = useState<boolean>(false);
 
   // Session Summarisation
   const [sessionSummary, setSessionSummary] = useState<string>('');
   const [isSummarising, setIsSummarising] = useState<boolean>(false);
+  const [summarySource, setSummarySource] = useState<'ai'|'local'|null>(null);
+  const [summaryError, setSummaryError] = useState('');
+  const sessionNotes = useRef<string[]>([]);
+  const rememberNote = useCallback((text: string) => {
+    const note = text.trim();
+    if (note && !sessionNotes.current.includes(note)) sessionNotes.current = [...sessionNotes.current, note].slice(-100);
+  }, []);
 
   // WebSocket Real-time broadcast listener
   const { isConnected: wsConnected, lastMessage } = useWebSocket('deaf');
@@ -70,8 +75,9 @@ export const DeafEntryPage: React.FC = () => {
   // Handle live incoming messages from teacher
   useEffect(() => {
     if (!lastMessage) return;
+    if (['speech_input','broadcast','teacher_message','board_note'].includes(lastMessage.type)) rememberNote(lastMessage.text);
 
-    if (lastMessage.type === 'speech_input' || lastMessage.type === 'broadcast') {
+    if (lastMessage.type === 'speech_input' || lastMessage.type === 'broadcast' || lastMessage.type === 'teacher_message') {
       setInputText(lastMessage.text);
       const processed = processSentenceToISL(lastMessage.text);
       setCurrentISL(processed);
@@ -82,16 +88,17 @@ export const DeafEntryPage: React.FC = () => {
       setCurrentISL(processed);
       setActiveFrameIndex(0);
     }
-  }, [lastMessage]);
+  }, [lastMessage, rememberNote]);
 
   // Speech Recognition (Teacher Voice Input)
   const handleSpeechFinal = useCallback((finalTranscript: string) => {
     if (!finalTranscript) return;
+    rememberNote(finalTranscript);
     setInputText(finalTranscript);
     const processed = processSentenceToISL(finalTranscript);
     setCurrentISL(processed);
     setActiveFrameIndex(0);
-  }, []);
+  }, [rememberNote]);
 
   const { isListening, isSupported: speechSupported, startListening, stopListening } =
     useSpeechRecognition(handleSpeechFinal);
@@ -118,15 +125,14 @@ export const DeafEntryPage: React.FC = () => {
 
         const [announcementsData, lessonsData] = await Promise.all([
           getDeafAnnouncements().catch(() => []),
-          getLessons({ limit: 5 }).catch(() => []),
+          getLessons({ limit: 100 }).catch(() => []),
         ]);
 
         setAnnouncements(announcementsData);
         setLessons(lessonsData);
       } catch (err) {
         setApiConnected(false);
-        const errorMsg = (err as Error).message || 'Unable to connect to Inclusia backend.';
-        setApiError(errorMsg);
+        setApiError('Classroom server unavailable. Built-in subjects still work.');
       } finally {
         setIsLoading(false);
       }
@@ -168,6 +174,7 @@ export const DeafEntryPage: React.FC = () => {
     setIsOcrLoading(true);
     try {
       const res = await uploadBoardImage(file);
+      rememberNote(res.text);
       setBoardText(res.text);
       setInputText(res.text);
       handleTranslate(res.text);
@@ -178,47 +185,37 @@ export const DeafEntryPage: React.FC = () => {
     }
   };
 
-  // Web Search handler (Tavily)
+  // Search real sources, including a key-free fallback; never leave an unexplained blank.
   const handleSearch = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!searchQuery.trim()) return;
-
+    const query = searchQuery.trim();
+    if (!query || isSearching) return;
+    setSubmittedQuery(query);
+    setSearchOutcome(null);
     setIsSearching(true);
-    try {
-      const res = await tavilySearch(searchQuery);
-      setSearchResults(res.results || []);
-    } catch {
-      setSearchResults([]);
-    } finally {
-      setIsSearching(false);
-    }
+    try { setSearchOutcome(await searchStudentWeb(query)); }
+    catch { setSearchOutcome({results: [], source: 'unavailable'}); }
+    finally { setIsSearching(false); }
   };
 
-  // Summarise Session handler
   const handleSummarise = async () => {
+    if (isSummarising) return;
+    setSessionSummary('');
+    setSummarySource(null);
+    setSummaryError('');
+    const demo = 'The teacher reads a book in class';
+    const transcript = revisionTranscript(sessionNotes.current, inputText === demo && (sessionNotes.current.length || boardText) ? '' : inputText, boardText);
+    if (!transcript) { setSummaryError('Enter lesson text or receive a teacher message first.'); return; }
+    // Revision notes appear instantly; replace only if the server returns genuine AI.
+    const local = localRevision(transcript);
+    if (!local) { setSummaryError('Add lesson text to generate revision points.'); return; }
+    setSessionSummary(local);
+    setSummarySource('local');
     setIsSummarising(true);
     try {
-      const fullText = `${inputText} ${boardText} ${lessons.map((l) => l.title).join(' ')}`;
-      const res = await summariseLesson(fullText);
-      setSessionSummary(res.summary);
-    } catch {
-      // ignore
-    } finally {
-      setIsSummarising(false);
-    }
-  };
-
-  const handleSelectLesson = async (lessonId: number) => {
-    try {
-      const deafView = await getDeafLesson(lessonId);
-      setSelectedLesson(deafView);
-      if (deafView.isl_gloss) {
-        setInputText(deafView.isl_gloss);
-        handleTranslate(deafView.isl_gloss);
-      }
-    } catch {
-      // ignore
-    }
+      const result = await generateRevision(transcript);
+      if (result.source === 'ai' && result.summary) { setSessionSummary(result.summary); setSummarySource('ai'); }
+    } catch { /* Keep the already-visible local notes. */ } finally { setIsSummarising(false); }
   };
 
   return (
@@ -228,7 +225,7 @@ export const DeafEntryPage: React.FC = () => {
       <ModeSwitcher currentMode="deaf" />
 
       {/* Main Content Area */}
-      <main id="main-content" className="flex-1 max-w-6xl mx-auto w-full px-6 py-8 space-y-8">
+      <main id="main-content" tabIndex={-1} className="flex-1 max-w-6xl mx-auto w-full px-6 py-8 space-y-8">
         {/* Header Bar */}
         <div className="border-b border-teal-100 pb-6 flex flex-wrap items-center justify-between gap-4">
           <div>
@@ -258,10 +255,7 @@ export const DeafEntryPage: React.FC = () => {
           </div>
         </div>
 
-        <Link to="/learn?mode=deaf" className="block rounded-2xl border p-5 bg-teal-50 text-teal-950 border-teal-300 hover:shadow-lg focus-visible:ring-4">
-          <span className="font-bold text-lg">Explore your subjects →</span>
-          <span className="block text-sm mt-1">Mathematics, English, Geography, Science, History and Computer Science. Guided lessons and quizzes with saved progress.</span>
-        </Link>
+
         {/* Navigation Tabs */}
         <div className="flex gap-2 border-b border-indigo-100 pb-2">
           <button
@@ -295,7 +289,7 @@ export const DeafEntryPage: React.FC = () => {
                 : 'bg-white text-ink-700 hover:bg-teal-50'
             }`}
           >
-            Curriculum Lessons ({lessons.length})
+            Curriculum Lessons
           </button>
         </div>
 
@@ -326,6 +320,7 @@ export const DeafEntryPage: React.FC = () => {
               <div className="flex gap-2">
                 <input
                   type="text"
+                  id="isl-text-input" aria-label="Text for ISL vocabulary player"
                   value={inputText}
                   onChange={(e) => {
                     setInputText(e.target.value);
@@ -505,6 +500,7 @@ export const DeafEntryPage: React.FC = () => {
                 <form onSubmit={handleSearch} className="flex gap-2">
                   <input
                     type="text"
+                    aria-label="Search curriculum concept" maxLength={300} required
                     value={searchQuery}
                     onChange={(e) => setSearchQuery(e.target.value)}
                     placeholder="Search curriculum concept (e.g. 'Photosynthesis steps')..."
@@ -512,13 +508,17 @@ export const DeafEntryPage: React.FC = () => {
                   />
                   <button
                     type="submit"
-                    disabled={isSearching}
+                    disabled={isSearching || !searchQuery.trim()}
                     className="px-4 py-2 bg-teal-600 text-white rounded-xl text-xs font-bold"
                   >
                     {isSearching ? 'Searching...' : 'Search'}
                   </button>
                 </form>
 
+                {submittedQuery && <div role="status" className="text-xs text-ink-700 space-y-1">
+                  <p>{isSearching ? 'Finding sources…' : searchOutcome?.source==='tavily'?'Web results':searchOutcome?.source==='wikipedia'?(searchResults.length?'Wikipedia results':'No matching articles.'):'Inline results unavailable.'}</p>
+                  <a className="text-teal-800 underline font-semibold" href={`https://www.google.com/search?q=${encodeURIComponent(submittedQuery)}`} target="_blank" rel="noopener noreferrer">Open web search ↗</a>
+                </div>}
                 {searchResults.length > 0 && (
                   <div className="space-y-2 max-h-48 overflow-y-auto pr-1">
                     {searchResults.map((res, idx) => (
@@ -526,7 +526,7 @@ export const DeafEntryPage: React.FC = () => {
                         <a
                           href={res.url}
                           target="_blank"
-                          rel="noreferrer"
+                          rel="noopener noreferrer"
                           className="font-bold text-teal-800 hover:underline block"
                         >
                           {res.title}
@@ -544,18 +544,21 @@ export const DeafEntryPage: React.FC = () => {
                   <Sparkles className="w-5 h-5 text-indigo-600" />
                   <h3 className="text-sm font-bold text-ink-900">Session AI Revision Bullets</h3>
                 </div>
+                <p className="text-xs text-ink-600">From your lesson, ISL text and board notes.</p>
                 <button
                   type="button"
                   onClick={handleSummarise}
                   disabled={isSummarising}
                   className="w-full py-2.5 bg-indigo-600 hover:bg-indigo-700 text-white rounded-xl text-xs font-bold transition-colors disabled:opacity-50"
                 >
-                  {isSummarising ? 'Summarising...' : 'Generate 5-Point Session Summary'}
+                  {isSummarising ? 'Summarising...' : 'Generate Revision Bullets'}
                 </button>
 
+                {summaryError && <p role="status" className="text-xs text-rose-700">{summaryError}</p>}
                 {sessionSummary && (
-                  <div className="p-3 bg-indigo-50 border border-indigo-100 rounded-xl text-xs text-indigo-950 whitespace-pre-wrap">
-                    {sessionSummary}
+                  <div role="status" className="p-3 bg-indigo-50 border border-indigo-100 rounded-xl text-xs text-indigo-950 whitespace-pre-wrap space-y-2">
+                    <p className="font-semibold">{summarySource==='ai'?'AI revision bullets':isSummarising?'Revision notes · checking AI…':'Revision notes (local)'}</p>
+                    <p>{sessionSummary}</p>
                   </div>
                 )}
               </div>
@@ -590,60 +593,15 @@ export const DeafEntryPage: React.FC = () => {
           </div>
         )}
 
-        {/* Lessons Tab */}
-        {activeTab === 'lessons' && (
-          <div className="space-y-4">
-            <h2 className="text-lg font-bold text-ink-900">Curriculum Visual Lessons</h2>
-            {isLoading && <p className="text-xs text-teal-700 italic">Loading curriculum lessons and adaptations...</p>}
-            {apiError && (
-              <p className="text-xs text-rose-600 font-mono bg-rose-50 p-3 rounded-lg border border-rose-200">
-                {apiError}
-              </p>
-            )}
-            {selectedLesson && (
-              <div className="p-4 bg-teal-50 border border-teal-300 rounded-xl space-y-2">
-                <div className="flex items-center justify-between">
-                  <span className="text-xs font-bold uppercase tracking-wider text-teal-800">Active Visual Lesson</span>
-                  <span className="text-xs text-teal-700 font-mono">{selectedLesson.subject}</span>
-                </div>
-                <h3 className="text-base font-bold text-ink-900">{selectedLesson.title}</h3>
-                {selectedLesson.isl_gloss && (
-                  <p className="text-xs font-mono bg-white p-2 rounded border border-teal-200 text-teal-900">
-                    ISL Gloss: {selectedLesson.isl_gloss}
-                  </p>
-                )}
-              </div>
-            )}
-            {lessons.length === 0 ? (
-              <p className="text-xs text-ink-500">No lessons loaded.</p>
-            ) : (
-              <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-                {lessons.map((lesson) => (
-                  <div
-                    key={lesson.id}
-                    className="p-5 bg-white border border-teal-100 rounded-2xl space-y-3 hover:border-teal-400 transition-colors"
-                  >
-                    <div className="flex items-center justify-between">
-                      <h3 className="font-bold text-ink-900 text-sm">{lesson.title}</h3>
-                      <span className="text-xs font-mono text-teal-700 bg-teal-50 px-2 py-0.5 rounded">
-                        {lesson.subject}
-                      </span>
-                    </div>
-                    <p className="text-xs text-ink-600 line-clamp-2">{lesson.content}</p>
-                    <button
-                      type="button"
-                      onClick={() => handleSelectLesson(lesson.id)}
-                      className="text-xs font-bold text-teal-700 hover:text-teal-900 flex items-center gap-1"
-                    >
-                      <span>Load into ISL Sign Player</span>
-                      <ChevronRight className="w-3.5 h-3.5" />
-                    </button>
-                  </div>
-                ))}
-              </div>
-            )}
-          </div>
-        )}
+        {/* Lessons stay in the existing curriculum tab. */}
+        <div hidden={activeTab !== 'lessons'}>
+          {isLoading&&<p role="status" className="text-xs text-teal-700">Loading teacher lessons…</p>}
+          {apiError&&<p role="status" className="text-xs text-rose-700">{apiError}</p>}
+          <SubjectLessons mode="deaf" lessons={lessons} onStudyText={rememberNote} onSignPreview={text=>{
+            setInputText(text);handleTranslate(text);setActiveTab('translate');
+            requestAnimationFrame(()=>document.getElementById('isl-text-input')?.focus());
+          }}/>
+        </div>
       </main>
 
       {/* Classroom Feed */}
@@ -658,3 +616,4 @@ export const DeafEntryPage: React.FC = () => {
     </div>
   );
 };
+

@@ -37,7 +37,7 @@ export const BrailleKeyboard: React.FC<BrailleKeyboardProps> = ({
             Perkins 6-Dot Braille Emulator
           </h3>
           <p className="text-xs text-ink-400 mt-0.5">
-            Press and release chords simultaneously on your physical keyboard (S, D, F & J, K, L) or click keys below.
+            Press and release S, D, F, J, K, L together. Alt+B focuses Braille input.
           </p>
         </div>
         <span className="text-xs font-mono px-2 py-0.5 bg-indigo-950 text-indigo-300 border border-indigo-800 rounded">
@@ -46,9 +46,9 @@ export const BrailleKeyboard: React.FC<BrailleKeyboardProps> = ({
       </div>
 
       {/* 6-dot physical Perkins layout */}
-      <div className="flex justify-center items-center gap-3 sm:gap-6 py-4">
+      <div className="flex flex-wrap sm:flex-nowrap justify-center items-center gap-2 sm:gap-6 py-4">
         {/* Left hand: Dots 3, 2, 1 */}
-        <div className="flex gap-2 sm:gap-3">
+        <div className="flex gap-1 sm:gap-3">
           {leftHandKeys.map(({ key, dot, finger, label }) => {
             const isActive = activeKeys.has(key);
             return (
@@ -56,7 +56,7 @@ export const BrailleKeyboard: React.FC<BrailleKeyboardProps> = ({
                 key={key}
                 type="button"
                 onClick={() => onKeyToggle?.(key)}
-                className={`w-12 h-20 sm:w-16 sm:h-28 rounded-xl font-bold flex flex-col items-center justify-between p-2 sm:p-3 transition-all cursor-pointer ${
+                className={`w-10 h-20 sm:w-16 sm:h-28 rounded-xl font-bold flex flex-col items-center justify-between p-2 sm:p-3 transition-all cursor-pointer ${
                   isActive
                     ? 'bg-indigo-600 text-white shadow-lg shadow-indigo-600/50 scale-95 border-2 border-white'
                     : 'bg-ink-800 text-ink-300 border border-ink-700 hover:border-indigo-400 hover:text-white'
@@ -80,7 +80,7 @@ export const BrailleKeyboard: React.FC<BrailleKeyboardProps> = ({
         </div>
 
         {/* Center: Space Key / Commit Chord */}
-        <div className="px-2 sm:px-4 flex flex-col items-center justify-center">
+        <div className="order-last basis-full sm:order-none sm:basis-auto px-2 sm:px-4 flex flex-col items-center justify-center">
           <button
             type="button"
             onClick={onCommit}
@@ -93,7 +93,7 @@ export const BrailleKeyboard: React.FC<BrailleKeyboardProps> = ({
         </div>
 
         {/* Right hand: Dots 4, 5, 6 */}
-        <div className="flex gap-2 sm:gap-3">
+        <div className="flex gap-1 sm:gap-3">
           {rightHandKeys.map(({ key, dot, finger, label }) => {
             const isActive = activeKeys.has(key);
             return (
@@ -101,7 +101,7 @@ export const BrailleKeyboard: React.FC<BrailleKeyboardProps> = ({
                 key={key}
                 type="button"
                 onClick={() => onKeyToggle?.(key)}
-                className={`w-12 h-20 sm:w-16 sm:h-28 rounded-xl font-bold flex flex-col items-center justify-between p-2 sm:p-3 transition-all cursor-pointer ${
+                className={`w-10 h-20 sm:w-16 sm:h-28 rounded-xl font-bold flex flex-col items-center justify-between p-2 sm:p-3 transition-all cursor-pointer ${
                   isActive
                     ? 'bg-teal-600 text-white shadow-lg shadow-teal-600/50 scale-95 border-2 border-white'
                     : 'bg-ink-800 text-ink-300 border border-ink-700 hover:border-teal-400 hover:text-white'
@@ -157,7 +157,7 @@ export const BrailleKeyboard: React.FC<BrailleKeyboardProps> = ({
           </div>
           <div className="flex items-center justify-between p-1.5 bg-ink-950 rounded border border-ink-800">
             <kbd className="font-mono bg-ink-800 text-white px-1.5 py-0.5 rounded">Space</kbd>
-            <span>Commit chord / Word gap</span>
+            <span>Space / Commit clicked dots</span>
           </div>
           <div className="flex items-center justify-between p-1.5 bg-ink-950 rounded border border-ink-800">
             <kbd className="font-mono bg-ink-800 text-white px-1.5 py-0.5 rounded">Enter</kbd>

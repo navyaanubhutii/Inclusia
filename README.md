@@ -346,32 +346,15 @@ These are future directions, not claims that every feature is already implemente
 
 </div>
 
-## Subject learning hub and teacher workspace
+## Subject lessons inside the existing experiences
 
-| Route | Purpose |
-|---|---|
-| `/learn` | Self-paced curriculum: Mathematics, English, Geography, Science, History and Computer Science |
-| `/learn?mode=blind` | Audio-first, high-contrast learning hub |
-| `/learn?mode=deaf` | Visual learning hub with text and dictionary gesture previews |
-| `/teacher` | Authorized teacher workspace, classrooms, lesson drafting/publishing, material upload, assignments, live broadcast and reports |
-| `/teacher/demo` | Isolated, account-free practice workspace; simulated publishing and broadcasts stay in the browser |
+- `/blind`: Subjects, Braille, Board and Classroom shortcuts. Choose a subject, then a lesson; listen one section at a time. Tab and Enter work throughout. Number keys select choices within the subject panel. Start typing a physical Braille chord from the Blind Mode entry surface, or press Alt+B to focus Braille writing. Release the final key to commit the character; Space inserts a word gap. The clickable emulator still supports Space to commit selected dots. Tab leaves writing, and text fields and navigation remain usable.
+- `/deaf`: Open the existing Curriculum Lessons tab for the same subjects, short written sections and optional dictionary vocabulary playback. Automated ISL glosses are vocabulary aids, not verified full ISL translations. Ask the Web displays real Tavily or public Wikipedia search results and provides a wider-web link immediately. Session revision shows up to five distinct local notes instantly and upgrades to Groq GPT-OSS 20B bullets if the configured provider responds. The UI labels local notes separately from AI summaries. Configure `GROQ_API_KEY` and `TAVILY_API_KEY` in the backend environment, never in the browser.
+- `/teacher`: Original dashboard tabs, with authenticated classroom selection, classroom creation and enrollment, subject suggestions and filters, draft publishing, and live classroom messaging inside Announce. Uploads now store file bytes privately in the existing database (up to 50 MB), with authenticated download access for classroom teachers and enrolled students. New uploads do not need Supabase keys. Older external URLs are preserved. In production, use a durable PostgreSQL database, monitor storage capacity, and plan dedicated private object storage for larger school deployments.
 
-The built-in curriculum contains 12 brief, original introductory topics and 36 multiple-choice questions. No login or AI provider is required. Quiz results are stored locally on the learner's device, not in the school database, and are not visible in teacher analytics. Teacher-published lessons are loaded from the API when it is reachable. Automatically generated ISL glosses and dictionary gestures are vocabulary aids, not verified full ISL translations; the written lesson remains available in every mode.
+The six subjects include 12 original introductory topics and 36 questions. Built-in lesson progress is saved locally on the device, not in teacher analytics. Published teacher lessons are loaded when the API is reachable.
 
-### Teacher workflow
-
-1. Sign in with an authorized teacher account.
-2. If you have no classroom, open **Classrooms** to create one and enroll existing student accounts.
-3. Choose the active classroom; classroom materials, assignments, announcements and live messages operate on that selection.
-4. In **Lessons**, select a subject or create from a starter template. Review the generated text adaptations and publish a draft when it is ready.
-5. In **Live teaching**, wait for the authenticated WebSocket connection before sending a classroom message. Students must sign in and select the same classroom.
-6. If the service is unavailable, use the clearly labeled practice workspace for demonstrations. It never writes real classroom data or sends parent emails.
-
-### Deployment
-
-The frontend is deployed on Vercel and the API is deployed separately on Render. Set `VITE_API_BASE_URL` to the HTTPS backend URL ending in `/api/v1`; the production fallback matches the existing Inclusia deployment. `VITE_WS_URL` is optional and otherwise derived from the backend URL (HTTPS becomes WSS). During local development the default is `http://localhost:8000/api/v1`. Redeploy both services after changing backend and frontend code. The API uses its existing database schema; no new migrations are required for this update.
-
-For real-school deployment, replace all example/demo account passwords, configure a strong unique `JWT_SECRET_KEY`, review public registration and enrollment permissions, use restricted CORS origins, and review storage/privacy controls before onboarding real students. The practice workspace does not require any shared production credentials.
+The frontend uses `VITE_API_BASE_URL` ending in `/api/v1` and an optional `VITE_WS_URL`. Deploy backend and frontend together for backend changes. The Vercel preview uses the configured Render API; previewing only the frontend does not deploy changes to FastAPI. Configure `GROQ_API_KEY` and `TAVILY_API_KEY` in Render to enable the corresponding genuine AI and full-web search features. Configure real-school authentication, restricted CORS, storage, and a unique JWT secret before onboarding real students.
 
 ### Verification
 
@@ -379,6 +362,7 @@ For real-school deployment, replace all example/demo account passwords, configur
 python -m pytest -q
 cd frontend
 npm ci --include=dev
-npm run test:curriculum
+node --test tests/*.test.mjs
 npm run build
 ```
+
