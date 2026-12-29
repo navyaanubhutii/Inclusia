@@ -14,6 +14,7 @@ An accessibility-first learning platform for Indian classrooms, bringing spoken 
 ![TypeScript](https://img.shields.io/badge/TypeScript-5-35276A?style=flat-square&logo=typescript&logoColor=white)
 ![FastAPI](https://img.shields.io/badge/FastAPI-Python-0F766E?style=flat-square&logo=fastapi&logoColor=white)
 ![PostgreSQL](https://img.shields.io/badge/PostgreSQL-Database-0F766E?style=flat-square&logo=postgresql&logoColor=white)
+[![License: MIT](https://img.shields.io/badge/License-MIT-0F766E?style=flat-square)](LICENSE)
 
 </div>
 
@@ -50,9 +51,11 @@ Explore the [original Indriya repository](https://github.com/d3vSoup/Indriya). W
 
 Inclusia continues this vision through its own subject curriculum, accessible learning workflows, teacher tools and individual student progress features.
 
-### License status
+### License
 
-No repository-wide open-source license is currently declared for Inclusia. The rights and permissions of any reused code, third-party libraries, ISL media and other assets must be respected. Attribution does not imply permission to redistribute or relicense material.
+The original Inclusia software and documentation owned by Navya Anubhuti are released under the [MIT License](LICENSE). Copyright © 2026 Navya Anubhuti.
+
+The MIT grant does not cover third-party materials, including bundled ISL images and gesture media whose redistribution rights have not been verified. See [Third-party notices](THIRD_PARTY_NOTICES.md). Indriya is acknowledged as the project's inspiration; its code and assets are not licensed by this repository.
 
 ## Try the classroom
 
