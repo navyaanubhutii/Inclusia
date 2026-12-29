@@ -12,6 +12,7 @@ type Props = {
   onSpeak?: (text:string,priority?:'normal'|'high'|'queue')=>void;
   onStop?: ()=>void;
   onSignPreview?: (text:string)=>void;
+  onStudyText?: (text:string)=>void;
 };
 const PROGRESS_KEY = 'inclusia_learning_progress_v1';
 const readProgress = (): Saved => {
@@ -21,7 +22,7 @@ const readProgress = (): Saved => {
   } catch { return {}; }
 };
 
-export function SubjectLessons({mode, lessons, onSpeak, onStop, onSignPreview}: Props) {
+export function SubjectLessons({mode, lessons, onSpeak, onStop, onSignPreview, onStudyText}: Props) {
   const blind = mode==='blind';
   const [subject,setSubject] = useState<string|null>(null);
   const [active,setActive] = useState<StudyLesson|null>(null);
@@ -85,6 +86,7 @@ export function SubjectLessons({mode, lessons, onSpeak, onStop, onSignPreview}: 
   }
   function openLesson(lesson:StudyLesson){
     setActive(lesson);setSection(0);setTranscript(!blind);setStage('read');setFeedback('');setQuestion(0);setAnswer(null);setScore(0);focusHeading();
+    onStudyText?.(lesson.sections[0].text);
     speak(lesson.title+'. '+lesson.sections[0].heading+'. '+lesson.sections[0].text);
   }
   function backToTopics(){
@@ -96,6 +98,7 @@ export function SubjectLessons({mode, lessons, onSpeak, onStop, onSignPreview}: 
     const next=section+delta;
     if(next<0||next>=active.sections.length)return;
     setSection(next);
+    onStudyText?.(active.sections[next].text);
     speak(`Part ${next+1} of ${active.sections.length}. ${active.sections[next].heading}. ${active.sections[next].text}`);
   }
   function readQuestion(q:Question,index:number){

@@ -244,3 +244,53 @@ def test_board_ocr_with_groq_primary(client, monkeypatch):
     data = res.json()
     assert data["text"] == "E = mc^2 written on blackboard"
     assert data["source"] == "groq"
+
+
+def test_revision_provider_success_and_failure(client, monkeypatch):
+    from unittest.mock import MagicMock
+    mock_groq = MagicMock()
+    complete = mock_groq.with_options.return_value.chat.completions.create
+    complete.return_value.choices[0].message.content = "• Plants use sunlight to make food."
+    monkeypatch.setattr("app.main.groq_client", mock_groq)
+    transcript = "Photosynthesis is how plants use sunlight to produce food."
+    result = client.post("/api/summarise", json={"transcript": transcript}).json()
+    assert result["source"] == "groq"
+    assert result["summary"].startswith("• Plants")
+    assert complete.call_args.kwargs["model"] == "openai/gpt-oss-20b"
+    complete.side_effect = RuntimeError("provider credentials must not be echoed")
+    result = client.post("/api/summarise", json={"transcript": transcript}).json()
+    assert result["source"] == "error"
+    assert "credentials" not in str(result)
+
+
+def test_search_provider_http_failure(client, monkeypatch):
+    import httpx
+    from unittest.mock import AsyncMock, MagicMock
+    monkeypatch.setattr("app.main.settings.TAVILY_API_KEY", "test-only-key")
+    fake_client = MagicMock()
+    fake_client.__aenter__ = AsyncMock(return_value=fake_client)
+    fake_client.__aexit__ = AsyncMock(return_value=None)
+    fake_client.post = AsyncMock(return_value=httpx.Response(401, json={"error":"invalid key"}, request=httpx.Request("POST","https://api.tavily.com/search")))
+    monkeypatch.setattr("httpx.AsyncClient", lambda **kwargs: fake_client)
+    result = client.post("/api/tavily-search", json={"query":"photosynthesis"}).json()
+    assert result["source"] == "error"
+    assert result["results"] == []
+    assert "invalid key" not in str(result)
+
+
+def test_search_provider_success_filters_invalid_urls(client, monkeypatch):
+    import httpx
+    from unittest.mock import AsyncMock, MagicMock
+    monkeypatch.setattr("app.main.settings.TAVILY_API_KEY", "test-only-key")
+    fake_client = MagicMock()
+    fake_client.__aenter__ = AsyncMock(return_value=fake_client)
+    fake_client.__aexit__ = AsyncMock(return_value=None)
+    fake_client.post = AsyncMock(return_value=httpx.Response(200, json={"results":[
+        {"title":"Photosynthesis","url":"https://example.org/plants","content":"Plants make food"},
+        {"title":"Unsafe","url":"javascript:alert(1)","content":"Bad link"}
+    ]}, request=httpx.Request("POST","https://api.tavily.com/search")))
+    monkeypatch.setattr("httpx.AsyncClient", lambda **kwargs: fake_client)
+    result = client.post("/api/tavily-search", json={"query":"photosynthesis"}).json()
+    assert result["source"] == "tavily"
+    assert len(result["results"]) == 1
+    assert result["results"][0]["title"] == "Photosynthesis"

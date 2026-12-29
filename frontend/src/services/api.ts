@@ -19,7 +19,7 @@ export class ApiError extends Error {
   }
 }
 
-async function request<T>(endpoint: string, options?: RequestInit): Promise<T> {
+async function request<T>(endpoint: string, options?: RequestInit, timeout?: number): Promise<T> {
   const isRootEndpoint =
     endpoint.startsWith('/api/') ||
     endpoint.startsWith('/config') ||
@@ -37,7 +37,7 @@ async function request<T>(endpoint: string, options?: RequestInit): Promise<T> {
     const response = await fetchWithTimeout(url, {
       ...options,
       headers,
-    });
+    }, timeout);
 
     if (!response.ok) {
       const errorDetail = await readApiError(response, response.statusText || 'Request failed');
@@ -157,7 +157,7 @@ export async function summariseLesson(transcript: string): Promise<SummariseResp
   return request<SummariseResponse>('/api/summarise', {
     method: 'POST',
     body: JSON.stringify({ transcript }),
-  });
+  }, 12000);
 }
 
 export interface BoardOcrResponse {
@@ -194,7 +194,7 @@ export async function tavilySearch(query: string): Promise<TavilySearchResponse>
   return request<TavilySearchResponse>('/api/tavily-search', {
     method: 'POST',
     body: JSON.stringify({ query }),
-  });
+  }, 9000);
 }
 
 export interface NotifyParentsResponse {

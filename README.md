@@ -348,8 +348,8 @@ These are future directions, not claims that every feature is already implemente
 
 ## Subject lessons inside the existing experiences
 
-- `/blind`: Subjects, Braille, Board and Classroom shortcuts. Choose a subject, then a lesson; listen one section at a time. Tab and Enter work throughout. Number keys select choices within the subject panel. Physical Braille shortcuts are active only while the Braille input is focused.
-- `/deaf`: Open the existing Curriculum Lessons tab for the same subjects, short written sections and optional dictionary vocabulary playback. Automated ISL glosses are vocabulary aids, not verified full ISL translations.
+- `/blind`: Subjects, Braille, Board and Classroom shortcuts. Choose a subject, then a lesson; listen one section at a time. Tab and Enter work throughout. Number keys select choices within the subject panel. Start typing a physical Braille chord from the Blind Mode entry surface, or press Alt+B to focus Braille writing. Release the final key to commit the character; Space inserts a word gap. The clickable emulator still supports Space to commit selected dots. Tab leaves writing, and text fields and navigation remain usable.
+- `/deaf`: Open the existing Curriculum Lessons tab for the same subjects, short written sections and optional dictionary vocabulary playback. Automated ISL glosses are vocabulary aids, not verified full ISL translations. Ask the Web uses Tavily first and public Wikipedia results if unavailable; if both fail, a wider-web search link remains available. Session revision uses Groq GPT-OSS 20B when configured and otherwise extracts up to five distinct points from the current session locally. The UI labels local notes separately from AI summaries. Configure `GROQ_API_KEY` and `TAVILY_API_KEY` in the backend environment, never in the browser.
 - `/teacher`: Original dashboard tabs, with authenticated classroom selection, classroom creation and enrollment, subject suggestions and filters, draft publishing, and live classroom messaging inside Announce.
 
 The six subjects include 12 original introductory topics and 36 questions. Built-in lesson progress is saved locally on the device, not in teacher analytics. Published teacher lessons are loaded when the API is reachable.
@@ -362,6 +362,6 @@ The frontend uses `VITE_API_BASE_URL` ending in `/api/v1` and an optional `VITE_
 python -m pytest -q
 cd frontend
 npm ci --include=dev
-npm run test:curriculum
+node --test tests/*.test.mjs
 npm run build
 ```

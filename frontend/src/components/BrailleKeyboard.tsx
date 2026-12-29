@@ -37,7 +37,7 @@ export const BrailleKeyboard: React.FC<BrailleKeyboardProps> = ({
             Perkins 6-Dot Braille Emulator
           </h3>
           <p className="text-xs text-ink-400 mt-0.5">
-            Focus Braille keyboard input to type with S, D, F, J, K and L, or use the keys below.
+            Press and release S, D, F, J, K, L together. Alt+B focuses Braille input.
           </p>
         </div>
         <span className="text-xs font-mono px-2 py-0.5 bg-indigo-950 text-indigo-300 border border-indigo-800 rounded">
@@ -157,7 +157,7 @@ export const BrailleKeyboard: React.FC<BrailleKeyboardProps> = ({
           </div>
           <div className="flex items-center justify-between p-1.5 bg-ink-950 rounded border border-ink-800">
             <kbd className="font-mono bg-ink-800 text-white px-1.5 py-0.5 rounded">Space</kbd>
-            <span>Commit chord / Word gap</span>
+            <span>Space / Commit clicked dots</span>
           </div>
           <div className="flex items-center justify-between p-1.5 bg-ink-950 rounded border border-ink-800">
             <kbd className="font-mono bg-ink-800 text-white px-1.5 py-0.5 rounded">Enter</kbd>

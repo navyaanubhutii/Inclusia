@@ -53,6 +53,8 @@ export const BlindEntryPage: React.FC = () => {
   const [brailleBuffer, setBrailleBuffer] = useState<string>('');
   const [currentChords, setCurrentChords] = useState<Set<string>>(new Set());
   const activeKeysRef = useRef<Set<string>>(new Set());
+  // Separate held physical keys from the accumulated chord, including staggered releases.
+  const heldKeysRef = useRef<Set<string>>(new Set());
   const brailleInputRef = useRef<HTMLDivElement>(null);
   const introSpokenRef = useRef<boolean>(false);
 
@@ -89,7 +91,7 @@ export const BlindEntryPage: React.FC = () => {
     if (introSpokenRef.current && !force) return;
     introSpokenRef.current = true;
 
-    const intro = 'Welcome to Inclusia. Tab moves between controls. Enter or Space activates a control. Choose Subjects to hear lessons, Braille to write, Board for notes, or Classroom for announcements. Alt plus A changes audio feedback.';
+    const intro = 'Welcome to Inclusia. Tab moves between controls. Enter or Space activates a control. Choose Subjects to hear lessons, Braille to write, Board for notes, or Classroom for announcements. Press Alt plus B to enter Braille writing. Press and release the Braille keys together to type a letter. Alt plus A changes audio feedback.';
     speakText(intro, 'high');
   }, [speakText]);
 
@@ -239,6 +241,7 @@ export const BlindEntryPage: React.FC = () => {
       }
 
       activeKeysRef.current.clear();
+      heldKeysRef.current.clear();
       setCurrentChords(new Set());
     } else {
       // Space word gap
@@ -250,54 +253,64 @@ export const BlindEntryPage: React.FC = () => {
 
   // Perkins Virtual Keyboard Shortcuts & Simultaneous Chording
   useEffect(() => {
-    const validBrailleKeys: Record<string, number> = {
-      s: 3, // Dot 3
-      d: 2, // Dot 2
-      f: 1, // Dot 1
-      j: 4, // Dot 4
-      k: 5, // Dot 5
-      l: 6, // Dot 6
+    const resetChord = () => {
+      heldKeysRef.current.clear();
+      activeKeysRef.current.clear();
+      setCurrentChords(new Set());
     };
-
+    const physicalKey = (e: KeyboardEvent) => {
+      const code = /^Key([SDFJKL])$/.exec(e.code);
+      return code ? code[1].toLowerCase() : e.key.toLowerCase();
+    };
     const handleKeyDown = (e: KeyboardEvent) => {
-      // CRITICAL: Do NOT intercept typing when user is in input/textarea/editable controls
-      const target = e.target as HTMLElement | null;
-      if (
-        target &&
-        (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA' || target.isContentEditable)
-      ) {
-        return;
+      const target = e.target instanceof HTMLElement ? e.target : null;
+      if (e.isComposing || e.defaultPrevented) return;
+      // Never capture text entered in login, assignment, or other editable controls.
+      if (target?.closest('input, textarea, select, [contenteditable="true"], [role="textbox"]')) return;
+
+      if (e.altKey && !e.ctrlKey && !e.metaKey && !e.shiftKey) {
+        if (e.code === 'KeyA' || e.key.toLowerCase() === 'a') {
+          e.preventDefault();
+          handleCycleAudioMode();
+          return;
+        }
+        if (e.code === 'KeyB' || e.key.toLowerCase() === 'b') {
+          e.preventDefault();
+          tts.unlockAudio();
+          brailleInputRef.current?.focus();
+          return;
+        }
       }
-
-      // Alt + A: Toggle Audio Mode
-      if (e.altKey && !e.ctrlKey && !e.metaKey && (e.key.toLowerCase() === 'a' || e.code === 'KeyA')) {
+      if (e.ctrlKey || e.metaKey || e.altKey || e.shiftKey) return;
+      const key = physicalKey(e);
+      const writing = target === brailleInputRef.current;
+      // First chord can begin immediately from the page entry/heading or Braille menu.
+      // Other controls keep their standard keyboard behavior and screen-reader shortcuts.
+      const canStart = !target || target === document.body || target === document.documentElement ||
+        target.id === 'blind-heading' || target.id === 'main-content' || target.id === 'blind-menu-braille' ||
+        !!target.closest('#braille-section');
+      if (key in KEY_TO_DOT && (writing || canStart)) {
         e.preventDefault();
-        handleCycleAudioMode();
-        return;
-      }
-
-      // Braille shortcuts are local to the writing surface, not page navigation.
-      if (target !== brailleInputRef.current || e.ctrlKey || e.metaKey || e.altKey) return;
-      const key = e.key.toLowerCase();
-
-      // 6-dot Perkins Braille Keys (S, D, F, J, K, L)
-      if (key in validBrailleKeys) {
-        e.preventDefault();
+        if (e.repeat) return;
+        if (!writing) {
+          tts.unlockAudio();
+          brailleInputRef.current?.focus();
+        }
         tts.unlockAudio();
-        const dotNum = validBrailleKeys[key];
-        const isNew = !activeKeysRef.current.has(key);
-        activeKeysRef.current.add(key);
-        setCurrentChords(new Set(activeKeysRef.current));
-        if (isNew) {
-          playDotEarcon(dotNum, true, audioMode);
+        heldKeysRef.current.add(key);
+        if (!activeKeysRef.current.has(key)) {
+          activeKeysRef.current.add(key);
+          setCurrentChords(new Set(activeKeysRef.current));
+          playDotEarcon(KEY_TO_DOT[key], true, audioMode);
         }
         return;
       }
+      if (!writing) return;
 
-      // Space: Commit Braille Chord / Word Gap (Strictly prevent page scrolling!)
+      // Space commits a chord (or inserts a word gap) only inside Braille writing.
       if (e.code === 'Space' || key === ' ') {
         e.preventDefault();
-        commitChord();
+        if (!e.repeat) commitChord();
         return;
       }
 
@@ -314,8 +327,7 @@ export const BlindEntryPage: React.FC = () => {
         e.preventDefault();
         tts.unlockAudio();
         if (activeKeysRef.current.size > 0) {
-          activeKeysRef.current.clear();
-          setCurrentChords(new Set());
+          resetChord();
           playDeleteEarcon(audioMode);
           speakText('Chord cancelled');
         } else {
@@ -345,9 +357,21 @@ export const BlindEntryPage: React.FC = () => {
       }
     };
 
+    const handleKeyUp = (e: KeyboardEvent) => {
+      const key = physicalKey(e);
+      if (!heldKeysRef.current.has(key)) return;
+      e.preventDefault();
+      heldKeysRef.current.delete(key);
+      // A Perkins character is committed when the final physical key is released.
+      if (heldKeysRef.current.size === 0 && activeKeysRef.current.size) commitChord();
+    };
     window.addEventListener('keydown', handleKeyDown);
+    window.addEventListener('keyup', handleKeyUp);
+    window.addEventListener('blur', resetChord);
     return () => {
       window.removeEventListener('keydown', handleKeyDown);
+      window.removeEventListener('keyup', handleKeyUp);
+      window.removeEventListener('blur', resetChord);
     };
   }, [audioMode, brailleBuffer, commitChord, handleCycleAudioMode, speakText]);
 
@@ -455,11 +479,11 @@ export const BlindEntryPage: React.FC = () => {
         <nav aria-label="Blind classroom navigation" className="grid grid-cols-2 sm:grid-cols-4 gap-2">
           {([
             ['Subjects','lessons-section','Subjects. Press Listen for choices, or use Tab and Enter.'],
-            ['Braille','braille-input','Braille input. Use S, D, F, J, K, L. Space commits, Enter reads your text, and Tab leaves the input.'],
+            ['Braille','braille-input','Braille input. Press and release S, D, F, J, K, L together for a letter. Space inserts a gap, Enter reads your text, and Tab leaves the input.'],
             ['Board','board-section','Board notes and session summary. Tab to use the controls.'],
             ['Classroom','announcements-section','Teacher announcements and classroom feed. Tab to use the controls.'],
           ]).map(([label,id,instruction])=>(
-            <button key={id} id={id==='lessons-section'?'blind-menu-subjects':undefined} type="button" onFocus={()=>tts.speak(label,{priority:'normal'})} onClick={()=>jumpTo(id,instruction)}
+            <button key={id} id={id==='lessons-section'?'blind-menu-subjects':id==='braille-input'?'blind-menu-braille':undefined} type="button" onFocus={()=>tts.speak(label,{priority:'normal'})} onClick={()=>jumpTo(id,instruction)}
               className="min-h-[44px] px-4 py-3 rounded-xl bg-ink-900 border border-indigo-500/50 text-white font-bold hover:bg-indigo-900 focus-visible:ring-2 focus-visible:ring-white">{label}</button>
           ))}
         </nav>
@@ -562,7 +586,7 @@ export const BlindEntryPage: React.FC = () => {
         </div>
 
         {/* Section 1: Perkins Braille Keyboard Emulator */}
-        <section aria-labelledby="perkins-heading" className="space-y-4">
+        <section id="braille-section" aria-labelledby="perkins-heading" className="space-y-4">
           <div className="flex items-center justify-between">
             <h2 id="perkins-heading" className="text-lg font-bold text-white flex items-center gap-2">
               <Sparkles className="w-5 h-5 text-indigo-400" />
@@ -573,12 +597,12 @@ export const BlindEntryPage: React.FC = () => {
             </div>
           </div>
 
-          <div ref={brailleInputRef} id="braille-input" tabIndex={0} role="group"
-            aria-label="Braille keyboard input. S, D, F, J, K, L; Space to commit, Enter to read, Tab to leave."
+          <div ref={brailleInputRef} id="braille-input" tabIndex={0} role="application" aria-keyshortcuts="Alt+B"
+            aria-label="Braille keyboard input. Press and release S, D, F, J, K, L together; Space for a gap, Enter to read, Tab to leave."
             className="px-4 py-3 rounded-xl border border-indigo-500 text-indigo-200 focus-visible:ring-2 focus-visible:ring-white"
-            onFocus={()=>tts.speak('Braille input. Space commits a chord. Tab leaves input.',{priority:'normal'})}
-            onBlur={()=>{activeKeysRef.current.clear();setCurrentChords(new Set());}}>
-            Braille keyboard input
+            onFocus={()=>tts.speak('Braille input. Release the chord to type a letter. Space makes a gap. Tab leaves input.',{priority:'normal'})}
+            onBlur={()=>{heldKeysRef.current.clear();activeKeysRef.current.clear();setCurrentChords(new Set());}}>
+            Braille keyboard input (Alt+B)
           </div>
           <BrailleKeyboard
             activeKeys={currentChords}
@@ -613,10 +637,10 @@ export const BlindEntryPage: React.FC = () => {
                 </button>
               </div>
             </div>
-            <p className="font-mono text-2xl text-white tracking-widest min-h-[44px] break-words">
+            <p id="braille-output" className="font-mono text-2xl text-white tracking-widest min-h-[44px] break-words">
               {brailleBuffer || (
                 <span className="text-ink-600 italic text-base">
-                  (Type chords with S, D, F & J, K, L. Press Space to commit.)
+                  (Press and release S, D, F & J, K, L together. Space for a word gap.)
                 </span>
               )}
             </p>
