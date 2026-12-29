@@ -1,3 +1,4 @@
+import { Link } from 'react-router-dom';
 import React, { useEffect, useState, useRef, useCallback } from 'react';
 import { ModeSwitcher } from '@/components/ModeSwitcher';
 import { SkipLink } from '@/components/SkipLink';
@@ -257,6 +258,10 @@ export const DeafEntryPage: React.FC = () => {
           </div>
         </div>
 
+        <Link to="/learn?mode=deaf" className="block rounded-2xl border p-5 bg-teal-50 text-teal-950 border-teal-300 hover:shadow-lg focus-visible:ring-4">
+          <span className="font-bold text-lg">Explore your subjects →</span>
+          <span className="block text-sm mt-1">Mathematics, English, Geography, Science, History and Computer Science. Guided lessons and quizzes with saved progress.</span>
+        </Link>
         {/* Navigation Tabs */}
         <div className="flex gap-2 border-b border-indigo-100 pb-2">
           <button

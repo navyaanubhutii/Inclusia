@@ -2,19 +2,20 @@
  * Student-facing classroom API — authenticated using Bearer JWT tokens.
  * Identity is derived server-side from the session token to prevent impersonation.
  */
-import { getAuthHeaders } from '@/services/authApi';
+import { getAuthHeaders, clearAuthSession } from '@/services/authApi';
 import { readApiError } from '@/utils/apiError';
 
-const API_BASE = (import.meta.env.VITE_API_BASE_URL || 'http://localhost:8000/api/v1').replace(/\/+$/, '');
+import { API_BASE, HttpError, fetchWithTimeout } from './apiConfig';
 
 async function req<T>(path: string, options?: RequestInit): Promise<T> {
   const isFormData = typeof FormData !== 'undefined' && options?.body instanceof FormData;
-  const res = await fetch(`${API_BASE}${path}`, {
+  const res = await fetchWithTimeout(`${API_BASE}${path}`, {
     ...options,
     headers: { ...getAuthHeaders(!isFormData), ...(options?.headers ?? {}) },
   });
   if (!res.ok) {
-    throw new Error(await readApiError(res, 'Request failed'));
+    if (res.status === 401) clearAuthSession();
+    throw new HttpError(res.status, await readApiError(res, 'Request failed'));
   }
   return res.json() as Promise<T>;
 }

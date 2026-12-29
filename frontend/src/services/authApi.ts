@@ -5,7 +5,7 @@
  */
 import { readApiError } from '@/utils/apiError';
 
-const API_BASE = (import.meta.env.VITE_API_BASE_URL || 'http://localhost:8000/api/v1').replace(/\/+$/, '');
+import { API_BASE, AUTH_SESSION_EVENT, HttpError, fetchWithTimeout } from './apiConfig';
 
 export interface User {
   id: number;
@@ -35,6 +35,7 @@ export function getAuthToken(): string | null {
 
 export function getCurrentUser(): User | null {
   try {
+    if (!getAuthToken()) return null;
     const raw = localStorage.getItem(USER_KEY);
     return raw ? JSON.parse(raw) : null;
   } catch {
@@ -49,6 +50,7 @@ export function setAuthSession(token: string, user: User): void {
   } catch (e) {
     console.error('Failed to persist auth session:', e);
   }
+  window.dispatchEvent(new Event(AUTH_SESSION_EVENT));
 }
 
 export function clearAuthSession(): void {
@@ -58,6 +60,7 @@ export function clearAuthSession(): void {
   } catch (e) {
     console.error('Failed to clear auth session:', e);
   }
+  window.dispatchEvent(new Event(AUTH_SESSION_EVENT));
 }
 
 /**
@@ -79,13 +82,13 @@ export function getAuthHeaders(includeJsonContentType = true): Record<string, st
 
 export const authApi = {
   login: async (email: string, password: string): Promise<TokenResponse> => {
-    const res = await fetch(`${API_BASE}/auth/login`, {
+    const res = await fetchWithTimeout(`${API_BASE}/auth/login`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ email, password }),
     });
     if (!res.ok) {
-      throw new Error(await readApiError(res, 'Invalid email or password'));
+      throw new HttpError(res.status, await readApiError(res, 'Invalid email or password'));
     }
     const data: TokenResponse = await res.json();
     setAuthSession(data.access_token, data.user);
@@ -93,13 +96,13 @@ export const authApi = {
   },
 
   register: async (payload: { email: string; password: string; name: string; role?: string; accessibility_mode?: string }): Promise<TokenResponse> => {
-    const res = await fetch(`${API_BASE}/auth/register`, {
+    const res = await fetchWithTimeout(`${API_BASE}/auth/register`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(payload),
     });
     if (!res.ok) {
-      throw new Error(await readApiError(res, 'Registration failed'));
+      throw new HttpError(res.status, await readApiError(res, 'Registration failed'));
     }
     const data: TokenResponse = await res.json();
     setAuthSession(data.access_token, data.user);
@@ -107,12 +110,12 @@ export const authApi = {
   },
 
   getMe: async (): Promise<User> => {
-    const res = await fetch(`${API_BASE}/auth/me`, {
+    const res = await fetchWithTimeout(`${API_BASE}/auth/me`, {
       headers: getAuthHeaders(),
     });
     if (!res.ok) {
-      clearAuthSession();
-      throw new Error('Session expired. Please log in again.');
+      if (res.status === 401) clearAuthSession();
+      throw new HttpError(res.status, await readApiError(res, 'Could not verify your session.'));
     }
     const user: User = await res.json();
     try {
@@ -123,6 +126,15 @@ export const authApi = {
     return user;
   },
 
+  createClassroom: async (id: string, name: string): Promise<{id: string; name: string}> => {
+    const res = await fetchWithTimeout(`${API_BASE}/auth/classrooms`, { method: 'POST', headers: getAuthHeaders(), body: JSON.stringify({ id, name }) });
+    if (!res.ok) throw new HttpError(res.status, await readApiError(res, 'Could not create classroom'));
+    return res.json();
+  },
+  enrollStudent: async (classroomId: string, email: string): Promise<void> => {
+    const res = await fetchWithTimeout(`${API_BASE}/auth/enroll`, { method: 'POST', headers: getAuthHeaders(), body: JSON.stringify({ classroom_id: classroomId, student_email: email }) });
+    if (!res.ok) throw new HttpError(res.status, await readApiError(res, 'Could not enroll student'));
+  },
   logout: (): void => {
     clearAuthSession();
   },
@@ -139,7 +151,7 @@ export async function getWsTicket(classroomId?: string): Promise<string | null> 
     const url = classroomId
       ? `${API_BASE}/auth/ws-ticket?classroom_id=${encodeURIComponent(classroomId)}`
       : `${API_BASE}/auth/ws-ticket`;
-    const res = await fetch(url, {
+    const res = await fetchWithTimeout(url, {
       method: 'POST',
       headers: {
         Authorization: `Bearer ${token}`,

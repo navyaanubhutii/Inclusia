@@ -25,7 +25,9 @@ router = APIRouter()
 
 def _get_user_classrooms(user: User, db: Session) -> List[str]:
     """Return list of classroom IDs the user owns (as teacher) or is enrolled in (as student)."""
-    if user.role in ("teacher", "admin"):
+    if user.role == "admin":
+        return [c.id for c in db.query(Classroom.id).all()]
+    if user.role == "teacher":
         return [c.id for c in db.query(Classroom).filter(Classroom.teacher_id == user.id).all()]
     else:
         return [
@@ -143,13 +145,18 @@ def create_classroom(
     db: Session = Depends(get_db),
 ):
     """Teacher creates a new classroom owned by their account."""
-    existing = db.query(Classroom).filter(Classroom.id == body.id.strip()).first()
+    import re
+    room_id = body.id.strip()
+    room_name = body.name.strip()
+    if not re.fullmatch(r"[A-Za-z0-9_-]{1,100}", room_id) or not room_name or len(room_name) > 255:
+        raise HTTPException(status_code=422, detail="Enter a valid classroom code and name.")
+    existing = db.query(Classroom).filter(Classroom.id == room_id).first()
     if existing:
         raise HTTPException(status_code=409, detail=f"Classroom '{body.id}' already exists.")
 
     classroom = Classroom(
-        id=body.id.strip(),
-        name=body.name.strip(),
+        id=room_id,
+        name=room_name,
         teacher_id=teacher.id,
     )
     db.add(classroom)

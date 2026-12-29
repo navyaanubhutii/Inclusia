@@ -1,3 +1,4 @@
+import { Link } from 'react-router-dom';
 import React, { useEffect, useState, useCallback, useRef } from 'react';
 import { ModeSwitcher } from '@/components/ModeSwitcher';
 import { SkipLink } from '@/components/SkipLink';
@@ -469,6 +470,10 @@ export const BlindEntryPage: React.FC = () => {
           </div>
         </div>
 
+        <Link to="/learn?mode=blind" className="block rounded-2xl border p-5 bg-indigo-900 text-white border-indigo-500 hover:shadow-lg focus-visible:ring-4">
+          <span className="font-bold text-lg">Explore your subjects →</span>
+          <span className="block text-sm mt-1">Mathematics, English, Geography, Science, History and Computer Science. Guided lessons and quizzes with saved progress.</span>
+        </Link>
         {/* Autoplay Recovery Banner (Displayed only if browser blocked autoplay on fresh visit) */}
         {audioStatus === 'blocked' && (
           <div

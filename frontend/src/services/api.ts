@@ -10,8 +10,7 @@ import {
 } from '@/types/api';
 import { readApiError } from '@/utils/apiError';
 
-const API_BASE_URL = (import.meta.env.VITE_API_BASE_URL || 'http://localhost:8000/api/v1').replace(/\/+$/, '');
-const ROOT_URL = API_BASE_URL.replace(/\/api\/v1$/, '');
+import { API_BASE as API_BASE_URL, API_ROOT as ROOT_URL, fetchWithTimeout } from './apiConfig';
 
 export class ApiError extends Error {
   constructor(public status: number, message: string, public details?: unknown) {
@@ -35,7 +34,7 @@ async function request<T>(endpoint: string, options?: RequestInit): Promise<T> {
   }
 
   try {
-    const response = await fetch(url, {
+    const response = await fetchWithTimeout(url, {
       ...options,
       headers,
     });
