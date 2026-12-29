@@ -1,4 +1,5 @@
 import React, { useEffect, useState, useCallback, useRef } from 'react';
+import { GraduationCap, LayoutDashboard, BookOpen, Upload, FileText, ClipboardList, ChartNoAxesCombined, Megaphone, Users, Inbox, Clock } from 'lucide-react';
 import { AUTH_SESSION_EVENT, getSelectedClassroom, setSelectedClassroom, HttpError } from '@/services/apiConfig';
 import { SUBJECTS, SUBJECT_NAMES, subjectFor } from '@/data/curriculum';
 import { useWebSocket } from '@/hooks/useWebSocket';
@@ -321,8 +322,9 @@ export const TeacherDashboard: React.FC = () => {
   if (sessionChecking) return <main style={{maxWidth:440,margin:"60px auto",padding:24}}><p role="status">Verifying your teacher session…</p></main>;
   if (!currentUser || (currentUser.role !== 'teacher' && currentUser.role !== 'admin')) {
     return (
-      <div style={{ fontFamily: 'sans-serif', maxWidth: 440, margin: '60px auto', padding: '32px 24px', background: '#ffffff', border: '1px solid #e5e7eb', borderRadius: 16, boxShadow: '0 4px 6px -1px rgba(0,0,0,0.1)' }}>
-        <h1 style={{ fontSize: 24, fontWeight: 700, marginBottom: 8, color: '#111827' }}>🎓 Teacher Portal Login</h1>
+      <div data-inclusia-mode="teacher" className="inclusia-teacher-login" style={{ maxWidth: 440, margin: '60px auto', padding: '32px 24px', background: '#ffffff', border: '1px solid #d9d9e4', borderRadius: 16 }}>
+        <div className="inclusia-teacher-icon"><GraduationCap size={24} aria-hidden="true" /></div>
+        <h1 style={{ fontSize: 24, fontWeight: 700, marginBottom: 8, color: '#111827' }}>Teacher Portal Login</h1>
         <p style={{ color: '#6b7280', fontSize: 14, marginBottom: 20 }}>Sign in with your verified teacher credentials.</p>
         {authError && <div role="alert" style={{ background: '#fee2e2', border: '1px solid #f87171', borderRadius: 8, padding: 12, marginBottom: 16, color: '#991b1b', fontSize: 13 }}>{authError}</div>}
         <form onSubmit={handleLogin} style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
@@ -340,32 +342,35 @@ export const TeacherDashboard: React.FC = () => {
     );
   }
 
-  const tabs: { id: Tab; label: string }[] = [
-    { id: 'dashboard', label: '📊 Dashboard' },
-    { id: 'lessons', label: '📚 Lessons' },
-    { id: 'upload', label: '📤 Upload File' },
-    { id: 'materials', label: '📄 Materials' },
-    { id: 'assignments', label: '📝 Assignments' },
-    { id: 'progress', label: '📈 Progress' },
-    { id: 'announce', label: '📢 Announce' },
-    { id: 'parents', label: '👨‍👩‍👧 Parents' },
-  ];
+  const tabs = [
+    { id: 'dashboard', label: 'Dashboard', icon: LayoutDashboard },
+    { id: 'lessons', label: 'Lessons', icon: BookOpen },
+    { id: 'upload', label: 'Upload File', icon: Upload },
+    { id: 'materials', label: 'Materials', icon: FileText },
+    { id: 'assignments', label: 'Assignments', icon: ClipboardList },
+    { id: 'progress', label: 'Progress', icon: ChartNoAxesCombined },
+    { id: 'announce', label: 'Announce', icon: Megaphone },
+    { id: 'parents', label: 'Parents', icon: Users },
+  ] as const;
 
   return (
-    <div style={{ fontFamily: 'sans-serif', maxWidth: 1050, margin: '0 auto', padding: '24px 16px' }}>
-      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 8, flexWrap: 'wrap', gap: 12 }}>
-        <div>
-          <h1 style={{ fontSize: 28, fontWeight: 700, margin: 0 }}>🎓 Teacher Dashboard</h1>
+    <div data-inclusia-mode="teacher" className="inclusia-teacher" style={{ maxWidth: 1140, margin: '0 auto', padding: '28px 16px' }}>
+      <div className="inclusia-teacher-header" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 8, flexWrap: 'wrap', gap: 12 }}>
+        <div style={{display:'flex',gap:12,alignItems:'center',minWidth:0}}>
+          <div className="inclusia-teacher-icon"><GraduationCap size={26} aria-hidden="true" /></div>
+          <div style={{minWidth:0}}>
+          <h1 style={{ fontSize: 28, fontWeight: 700, margin: 0 }}>Teacher Dashboard</h1>
           <p style={{ color: '#666', margin: '4px 0 0 0', fontSize: 14 }}>
             Inclusia — Teacher: <strong>{currentUser.name}</strong> ({currentUser.email})
           </p>
+          </div>
         </div>
         <button onClick={handleLogout} style={{ padding: '6px 14px', background: '#f3f4f6', color: '#374151', border: '1px solid #d1d5db', borderRadius: 8, cursor: 'pointer', fontSize: 13, fontWeight: 600 }}>
           Sign Out
         </button>
       </div>
 
-      <div style={{display:'flex',flexWrap:'wrap',gap:12,alignItems:'center',marginTop:12}}>
+      <div className="inclusia-classroom-bar" style={{display:'flex',flexWrap:'wrap',gap:12,alignItems:'center',marginTop:12}}>
         <label style={{fontSize:14}}>Classroom <select aria-label="Select classroom" value={classroomId} onChange={e=>changeRoom(e.target.value)} style={{...inputStyle,width:'auto',maxWidth:'100%'}}>
           {!currentUser.classrooms.length&&<option value="">No classroom assigned</option>}
           {currentUser.classrooms.map(room=><option key={room} value={room}>{room}</option>)}
@@ -385,14 +390,10 @@ export const TeacherDashboard: React.FC = () => {
       </div>
       <datalist id="subject-options">{SUBJECT_NAMES.map(name=><option key={name} value={name}/>)}</datalist>
       {/* Tab nav */}
-      <nav role="tablist" aria-label="Teacher dashboard sections" style={{ display: 'flex', gap: 6, flexWrap: 'wrap', margin: '20px 0 24px 0' }}>
+      <nav className="inclusia-teacher-tabs" role="tablist" aria-label="Teacher dashboard sections">
         {tabs.map(t => (
-          <button key={t.id} role="tab" aria-selected={tab === t.id} onClick={() => setTab(t.id)}
-            style={{ padding: '7px 14px', border: 'none', borderRadius: 8, cursor: 'pointer', fontSize: 13,
-              background: tab === t.id ? '#4f46e5' : '#e5e7eb',
-              color: tab === t.id ? '#fff' : '#374151',
-              fontWeight: tab === t.id ? 700 : 400 }}>
-            {t.label}
+          <button key={t.id} role="tab" aria-selected={tab === t.id} onClick={() => setTab(t.id)}>
+            <t.icon size={16} aria-hidden="true" />{t.label}
           </button>
         ))}
       </nav>
@@ -408,16 +409,16 @@ export const TeacherDashboard: React.FC = () => {
       {tab === 'dashboard' && stats && (
         <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(180px, 1fr))', gap: 16 }}>
           {[
-            { label: 'Lessons', value: stats.lesson_count, icon: '📚' },
-            { label: 'Announcements', value: stats.announcement_count, icon: '📢' },
-            { label: 'Assignments', value: stats.assignment_count, icon: '📝' },
-            { label: 'Submissions', value: stats.submission_count, icon: '📬' },
-            { label: 'Pending Review', value: stats.pending_review_count, icon: '⏳' },
+            { label: 'Lessons', value: stats.lesson_count, icon: BookOpen },
+            { label: 'Announcements', value: stats.announcement_count, icon: Megaphone },
+            { label: 'Assignments', value: stats.assignment_count, icon: ClipboardList },
+            { label: 'Submissions', value: stats.submission_count, icon: Inbox },
+            { label: 'Pending Review', value: stats.pending_review_count, icon: Clock },
           ].map(s => (
-            <div key={s.label} style={{ background: '#f9fafb', border: '1px solid #e5e7eb', borderRadius: 12, padding: 20, textAlign: 'center' }}>
-              <div style={{ fontSize: 32 }}>{s.icon}</div>
-              <div style={{ fontSize: 36, fontWeight: 700 }}>{s.value}</div>
-              <div style={{ color: '#6b7280', fontSize: 14 }}>{s.label}</div>
+            <div key={s.label} className="inclusia-stat-card">
+              <s.icon size={21} aria-hidden="true" className="inclusia-stat-icon" />
+              <div style={{ fontSize: 36, fontWeight: 700, fontVariantNumeric:'tabular-nums' }}>{s.value}</div>
+              <div style={{ color: '#475569', fontSize: 15, fontWeight:500 }}>{s.label}</div>
             </div>
           ))}
         </div>
@@ -633,32 +634,33 @@ export const TeacherDashboard: React.FC = () => {
 
       {/* ---- Progress ---- */}
       {tab === 'progress' && (
-        <div style={{overflowX:"auto"}}>
-          <div style={{display:'flex',alignItems:'center',justifyContent:'space-between',gap:12,marginBottom:12}}>
+        <div className="inclusia-progress-panel">
+          <div className="inclusia-progress-header" style={{display:'flex',alignItems:'center',justifyContent:'space-between',gap:12,marginBottom:12}}>
             <h2 style={formH}>Student progress</h2>
             <button type="button" style={btnStyle} onClick={()=>void load('progress')} disabled={loading}>Refresh</button>
           </div>
           {!loading && !error && !progress.some(p=>p.classroom_id===classroomId) && <p role="status">No students enrolled in this classroom yet.</p>}
-          <table style={{ width: '100%', borderCollapse: 'collapse' }}>
+          <div className="inclusia-table-scroll" tabIndex={0} role="region" aria-label="Student progress table">
+          <table className="inclusia-progress-table" style={{ width: '100%', borderCollapse: 'collapse' }}>
           <thead>
-            <tr style={{ borderBottom: '2px solid #e5e7eb', textAlign: 'left' }}>
-              <th style={th}>Student</th><th style={th}>Lesson</th><th style={th}>Subject</th><th style={th}>Mode</th><th style={th}>Status</th><th style={th}>Lesson viewed</th><th style={th}>Quiz</th>
+            <tr style={{ borderBottom: '1px solid #e5e7eb', textAlign: 'left' }}>
+              <th style={th} scope="col">Student</th><th style={th}>Lesson</th><th style={th}>Subject</th><th style={th}>Mode</th><th style={th}>Status</th><th style={th}>Lesson viewed</th><th style={th}>Quiz</th>
             </tr>
           </thead>
           <tbody>
             {progress.filter(p=>p.classroom_id===classroomId).map(p => (
               <tr key={p.id} style={{ borderBottom: '1px solid #f3f4f6' }}>
-                <td style={td}>{p.student_name}</td>
+                <td style={{...td,fontWeight:600,color:'#172033'}}>{p.student_name}</td>
                 <td style={td}>{p.lesson_title ?? "—"}</td>
                 <td style={td}>{p.subject ?? "—"}</td>
                 <td style={td}>{p.accessibility_mode}</td>
-                <td style={td}>{p.status==="completed"?"Completed":p.status==="in_progress"?"In progress":"No activity yet"}</td>
-                <td style={td}>{p.completion_percentage}%</td>
+                <td style={td}><span className="inclusia-progress-state" data-status={p.status}>{p.status==="completed"?"Completed":p.status==="in_progress"?"In progress":"No activity yet"}</span></td>
+                <td style={td}><div className="inclusia-meter"><span>{Math.round(p.completion_percentage * 100) / 100}%</span><progress aria-hidden="true" max={100} value={p.completion_percentage} /></div></td>
                 <td style={td}>{p.quiz_score!==null?`${p.quiz_score}% (best)`:p.quiz_answered>0?`${p.quiz_answered}/${p.quiz_total} answered`:p.quiz_total>0?"Not attempted":"—"}</td>
               </tr>
             ))}
           </tbody>
-        </table></div>
+        </table></div></div>
       )}
 
       {/* ---- Announce ---- */}
@@ -732,14 +734,14 @@ export const TeacherDashboard: React.FC = () => {
 };
 
 // --- Shared micro styles ---
-const th: React.CSSProperties = { padding: '8px 12px', fontWeight: 600, color: '#374151' };
-const td: React.CSSProperties = { padding: '8px 12px', color: '#374151', fontSize: 14 };
-const cardStyle: React.CSSProperties = { background: '#f9fafb', border: '1px solid #e5e7eb', borderRadius: 10, padding: '12px 16px', marginBottom: 8 };
-const formStyle: React.CSSProperties = { background: '#f9fafb', border: '1px solid #e5e7eb', borderRadius: 12, padding: 20, marginBottom: 24 };
-const formH: React.CSSProperties = { fontSize: 18, fontWeight: 700, marginBottom: 12 };
-const labelStyle: React.CSSProperties = { display: 'flex', flexDirection: 'column', gap: 4, marginBottom: 12, fontSize: 14, color: '#374151' };
-const inputStyle: React.CSSProperties = { padding: '8px 10px', border: '1px solid #d1d5db', borderRadius: 6, fontSize: 14, width: '100%', boxSizing: 'border-box' };
-const btnStyle: React.CSSProperties = { padding: '10px 20px', background: '#4f46e5', color: '#fff', border: 'none', borderRadius: 8, cursor: 'pointer', fontWeight: 600 };
+const th: React.CSSProperties = { padding: '11px 12px', fontWeight: 700, color: '#334155', fontSize: 13 };
+const td: React.CSSProperties = { padding: '12px', color: '#334155', fontSize: 14, verticalAlign:'middle' };
+const cardStyle: React.CSSProperties = { background: '#ffffff', border: '1px solid #dfe2eb', borderRadius: 12, padding: '16px 18px', marginBottom: 10 };
+const formStyle: React.CSSProperties = { background: '#ffffff', border: '1px solid #dfe2eb', borderRadius: 14, padding: 'clamp(16px, 3vw, 24px)', marginBottom: 24, boxShadow:'0 2px 6px #19204008' };
+const formH: React.CSSProperties = { fontSize: 20, fontWeight: 700, marginBottom: 12, color:'#172033' };
+const labelStyle: React.CSSProperties = { display: 'flex', flexDirection: 'column', gap: 6, marginBottom: 14, fontSize: 14, color: '#334155',fontWeight:500 };
+const inputStyle: React.CSSProperties = { padding: '10px 12px', border: '1px solid #aab3c3', borderRadius: 8, fontSize: 15, minHeight:44, width: '100%', boxSizing: 'border-box', color:'#172033',background:'#fff' };
+const btnStyle: React.CSSProperties = { padding: '10px 16px', background: '#4338ca', color: '#fff', border: 'none', borderRadius: 8, cursor: 'pointer', fontWeight: 600, minHeight:44 };
 
 export default TeacherDashboard;
 

@@ -64,15 +64,15 @@ export const BrailleKeyboard: React.FC<BrailleKeyboardProps> = ({
                 aria-pressed={isActive}
                 aria-label={label}
               >
-                <span className="text-xs font-mono opacity-60">.{dot}</span>
+                <span className="text-xs font-mono opacity-90">.{dot}</span>
                 <span
                   className={`w-4 h-4 sm:w-6 sm:h-6 rounded-full border-2 ${
-                    isActive ? 'bg-white border-white' : 'border-ink-600'
+                    isActive ? 'bg-white border-white' : 'border-ink-400'
                   }`}
                 />
                 <div className="text-center">
                   <span className="font-mono text-sm uppercase block">{key}</span>
-                  <span className="text-[10px] text-ink-500 hidden sm:block">{finger}</span>
+                  <span className="text-[10px] text-inherit hidden sm:block">{finger}</span>
                 </div>
               </button>
             );
@@ -109,15 +109,15 @@ export const BrailleKeyboard: React.FC<BrailleKeyboardProps> = ({
                 aria-pressed={isActive}
                 aria-label={label}
               >
-                <span className="text-xs font-mono opacity-60">.{dot}</span>
+                <span className="text-xs font-mono opacity-90">.{dot}</span>
                 <span
                   className={`w-4 h-4 sm:w-6 sm:h-6 rounded-full border-2 ${
-                    isActive ? 'bg-white border-white' : 'border-ink-600'
+                    isActive ? 'bg-white border-white' : 'border-ink-400'
                   }`}
                 />
                 <div className="text-center">
                   <span className="font-mono text-sm uppercase block">{key}</span>
-                  <span className="text-[10px] text-ink-500 hidden sm:block">{finger}</span>
+                  <span className="text-[10px] text-inherit hidden sm:block">{finger}</span>
                 </div>
               </button>
             );
@@ -176,3 +176,4 @@ export const BrailleKeyboard: React.FC<BrailleKeyboardProps> = ({
     </div>
   );
 };
+
