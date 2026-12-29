@@ -1,11 +1,7 @@
 import React, { useEffect, useState, useCallback, useRef } from 'react';
-import { Link } from 'react-router-dom';
-import { API_BASE, AUTH_SESSION_EVENT, getSelectedClassroom, setSelectedClassroom, HttpError } from '@/services/apiConfig';
-import { SUBJECTS, SUBJECT_NAMES, TOPICS, subjectFor } from '@/data/curriculum';
+import { AUTH_SESSION_EVENT, getSelectedClassroom, setSelectedClassroom, HttpError } from '@/services/apiConfig';
+import { SUBJECTS, SUBJECT_NAMES, subjectFor } from '@/data/curriculum';
 import { useWebSocket } from '@/hooks/useWebSocket';
-import { processSentenceToISL } from '@/utils/islEngine';
-import { SkipLink } from '@/components/SkipLink';
-import './TeacherDashboard.css';
 import {
   teacherApi,
   DashboardStats,
@@ -19,9 +15,9 @@ import {
 } from '@/services/teacherApi';
 import { authApi, getCurrentUser, User } from '@/services/authApi';
 
-type Tab = 'dashboard' | 'lessons' | 'upload' | 'materials' | 'assignments' | 'progress' | 'announce' | 'parents' | 'classrooms' | 'live';
+type Tab = 'dashboard' | 'lessons' | 'upload' | 'materials' | 'assignments' | 'progress' | 'announce' | 'parents';
 
-const CLASSROOM_TABS: Tab[] = ['upload','materials','assignments','announce','live'];
+const CLASSROOM_TABS: Tab[] = ['upload','materials','assignments','announce'];
 
 export const TeacherDashboard: React.FC = () => {
   const [currentUser, setCurrentUser] = useState<User | null>(() => getCurrentUser());
@@ -312,14 +308,12 @@ export const TeacherDashboard: React.FC = () => {
     }
   };
 
-  if (sessionChecking) return <main className="teacher-login"><p role="status">Verifying your teacher session…</p></main>;
+  if (sessionChecking) return <main style={{maxWidth:440,margin:"60px auto",padding:24}}><p role="status">Verifying your teacher session…</p></main>;
   if (!currentUser || (currentUser.role !== 'teacher' && currentUser.role !== 'admin')) {
     return (
-      <main className="teacher-login">
-        <Link to="/" className="teacher-back">← Back to Inclusia</Link>
-        <div className="teacher-login-brand"><span>IN</span><div><strong>Inclusia</strong><small>Teacher workspace</small></div></div>
+      <div style={{ fontFamily: 'sans-serif', maxWidth: 440, margin: '60px auto', padding: '32px 24px', background: '#ffffff', border: '1px solid #e5e7eb', borderRadius: 16, boxShadow: '0 4px 6px -1px rgba(0,0,0,0.1)' }}>
         <h1 style={{ fontSize: 24, fontWeight: 700, marginBottom: 8, color: '#111827' }}>🎓 Teacher Portal Login</h1>
-        <p style={{ color: '#6b7280', fontSize: 14, marginBottom: 20 }}>Sign in with your authorized teacher account to manage real classrooms. The server may need a moment to wake up.</p>
+        <p style={{ color: '#6b7280', fontSize: 14, marginBottom: 20 }}>Sign in with your verified teacher credentials.</p>
         {authError && <div role="alert" style={{ background: '#fee2e2', border: '1px solid #f87171', borderRadius: 8, padding: 12, marginBottom: 16, color: '#991b1b', fontSize: 13 }}>{authError}</div>}
         <form onSubmit={handleLogin} style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
           <label style={labelStyle}>Teacher Email
@@ -332,16 +326,12 @@ export const TeacherDashboard: React.FC = () => {
             {authLoading ? 'Authenticating…' : 'Sign In as Teacher'}
           </button>
         </form>
-        <div className="teacher-login-note"><strong>Want to explore first?</strong><p>Try the teacher practice workspace with local sample content. No account or real student data required.</p><Link to="/teacher/demo" className="teacher-preview">Open practice workspace →</Link></div>
-        <p className="teacher-login-help">If sign-in fails, check your credentials and retry. <a href={API_BASE + '/health'} target="_blank" rel="noreferrer">Check server status</a>.</p>
-      </main>
+      </div>
     );
   }
 
   const tabs: { id: Tab; label: string }[] = [
-    { id: 'dashboard', label: 'Overview' },
-    { id: 'classrooms', label: 'Classrooms' },
-    { id: 'live', label: 'Live teaching' },
+    { id: 'dashboard', label: '📊 Dashboard' },
     { id: 'lessons', label: '📚 Lessons' },
     { id: 'upload', label: '📤 Upload File' },
     { id: 'materials', label: '📄 Materials' },
@@ -352,36 +342,59 @@ export const TeacherDashboard: React.FC = () => {
   ];
 
   return (
-    <div className="teacher-shell">
-      <SkipLink targetId="teacher-main" />
-      <header className="teacher-top"><Link to="/" className="teacher-brand"><span>IN</span> Inclusia</Link><Link to="/learn">Learning hub ↗</Link><button className="teacher-signout" onClick={handleLogout}>Sign out</button></header>
-      <main id="teacher-main" className="teacher-main">
-      <div className="teacher-heading">
-        <div><p className="teacher-kicker">Teacher workspace</p><h1>Welcome, {currentUser.name}</h1><p>Manage lessons, classrooms and accessible learning from one place.</p></div>
-        <label className="teacher-room-label">Active classroom<select style={inputStyle} value={classroomId} onChange={e=>changeRoom(e.target.value)}>
-          {!currentUser.classrooms.length && <option value="">No classroom assigned</option>}
-          {currentUser.classrooms.map(room=><option key={room} value={room}>{room.replace(/_/g,' ')}</option>)}
-        </select></label>
+    <div style={{ fontFamily: 'sans-serif', maxWidth: 1050, margin: '0 auto', padding: '24px 16px' }}>
+      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 8, flexWrap: 'wrap', gap: 12 }}>
+        <div>
+          <h1 style={{ fontSize: 28, fontWeight: 700, margin: 0 }}>🎓 Teacher Dashboard</h1>
+          <p style={{ color: '#666', margin: '4px 0 0 0', fontSize: 14 }}>
+            Inclusia — Teacher: <strong>{currentUser.name}</strong> ({currentUser.email})
+          </p>
+        </div>
+        <button onClick={handleLogout} style={{ padding: '6px 14px', background: '#f3f4f6', color: '#374151', border: '1px solid #d1d5db', borderRadius: 8, cursor: 'pointer', fontSize: 13, fontWeight: 600 }}>
+          Sign Out
+        </button>
       </div>
-      <div className="teacher-workspace">
-      <nav aria-label="Teacher dashboard sections" className="teacher-sidebar">
-        {tabs.map(t => <button key={t.id} type="button" aria-current={tab===t.id?'page':undefined} onClick={() => {setTab(t.id);setSelectedAssignment(null);}} className={tab===t.id?'active':''}>{t.label}</button>)}
+
+      <div style={{display:'flex',flexWrap:'wrap',gap:12,alignItems:'center',marginTop:12}}>
+        <label style={{fontSize:14}}>Classroom <select aria-label="Select classroom" value={classroomId} onChange={e=>changeRoom(e.target.value)} style={{...inputStyle,width:'auto',maxWidth:'100%'}}>
+          {!currentUser.classrooms.length&&<option value="">No classroom assigned</option>}
+          {currentUser.classrooms.map(room=><option key={room} value={room}>{room}</option>)}
+        </select></label>
+        <details style={{fontSize:14,flex:'1 1 220px'}}>
+          <summary style={{cursor:'pointer',color:'#4f46e5',fontWeight:600}}>Manage classrooms</summary>
+          <form onSubmit={createRoom} style={{...formStyle,marginTop:8,marginBottom:8}}>
+            <label style={labelStyle}>Classroom name<input value={roomName} required style={inputStyle} onChange={e=>setRoomName(e.target.value)}/></label>
+            <label style={labelStyle}>Classroom code<input value={roomCode} required style={inputStyle} onChange={e=>setRoomCode(e.target.value)} pattern="[a-zA-Z0-9_-]+" /></label>
+            <button type="submit" disabled={roomBusy} style={btnStyle}>Create classroom</button>
+          </form>
+          {classroomId&&<form onSubmit={enroll} style={{...formStyle,marginBottom:8}}>
+            <label style={labelStyle}>Student email<input type="email" value={studentEmail} required style={inputStyle} onChange={e=>setStudentEmail(e.target.value)}/></label>
+            <button type="submit" disabled={roomBusy} style={btnStyle}>Enroll student</button>
+          </form>}
+        </details>
+      </div>
+      <datalist id="subject-options">{SUBJECT_NAMES.map(name=><option key={name} value={name}/>)}</datalist>
+      {/* Tab nav */}
+      <nav role="tablist" aria-label="Teacher dashboard sections" style={{ display: 'flex', gap: 6, flexWrap: 'wrap', margin: '20px 0 24px 0' }}>
+        {tabs.map(t => (
+          <button key={t.id} role="tab" aria-selected={tab === t.id} onClick={() => setTab(t.id)}
+            style={{ padding: '7px 14px', border: 'none', borderRadius: 8, cursor: 'pointer', fontSize: 13,
+              background: tab === t.id ? '#4f46e5' : '#e5e7eb',
+              color: tab === t.id ? '#fff' : '#374151',
+              fontWeight: tab === t.id ? 700 : 400 }}>
+            {t.label}
+          </button>
+        ))}
       </nav>
-      <section className="teacher-content" aria-label="Selected teacher dashboard section">
-      {['lessons','materials','assignments'].includes(tab) && <div className="teacher-controls"><label>Filter by subject <select value={subjectFilter} onChange={e=>setSubjectFilter(e.target.value)}><option value="all">All subjects</option>{SUBJECTS.map(s=><option value={s.id} key={s.id}>{s.name}</option>)}</select></label><button onClick={()=>void load(tab)} disabled={loading}>Refresh</button></div>}
-      <datalist id="teacher-subjects">{SUBJECT_NAMES.map(name=><option value={name} key={name}/>)}</datalist>
+
       {/* Notifications */}
-      {error && <div role="alert" style={{ background: '#fee2e2', border: '1px solid #f87171', borderRadius: 8, padding: 12, marginBottom: 16, color: '#991b1b' }}>{error} <button className="teacher-retry" onClick={()=>void load(tab)}>Retry</button></div>}
+      {error && <div role="alert" style={{ background: '#fee2e2', border: '1px solid #f87171', borderRadius: 8, padding: 12, marginBottom: 16, color: '#991b1b' }}>{error}</div>}
       {success && <div role="status" style={{ background: '#d1fae5', border: '1px solid #34d399', borderRadius: 8, padding: 12, marginBottom: 16, color: '#065f46' }}>{success}</div>}
       {loading && <p aria-live="polite">Loading…</p>}
 
-      {!classroomId && CLASSROOM_TABS.includes(tab) ? <div className="teacher-empty"><h2>Choose or create a classroom</h2><p>Classroom-specific actions are only available for classrooms assigned to you.</p><button style={btnStyle} onClick={()=>setTab('classrooms')}>Manage classrooms</button></div> : <>
+      {['lessons','materials','assignments'].includes(tab)&&<label style={{...labelStyle,maxWidth:240}}>Filter by subject<select style={inputStyle} value={subjectFilter} onChange={e=>setSubjectFilter(e.target.value)}><option value="all">All subjects</option>{SUBJECTS.map(s=><option key={s.id} value={s.id}>{s.name}</option>)}</select></label>}
+      {!classroomId && CLASSROOM_TABS.includes(tab) ? <p role="status">Choose or create a classroom first.</p> : <>
       {/* ---- Dashboard ---- */}
-      {tab === 'dashboard' && <div className="teacher-overview">
-        <section className="teacher-hero"><div><h2>Make every lesson accessible.</h2><p>Create curriculum, share materials and reach everyone using audio and visual learning tools.</p><div className="teacher-quick"><button onClick={()=>setTab('lessons')}>Create a lesson</button><button onClick={()=>setTab('live')}>Open live teaching</button></div></div><div className="teacher-hero-mark" aria-hidden="true">Aa<br/>∑ ◎</div></section>
-        <h2 className="teacher-section-title">Workspace activity <small>Across authorized classrooms</small></h2>
-        {!stats && !loading && <p role="status">Statistics unavailable. Refresh to try again.</p>}
-      </div>}
       {tab === 'dashboard' && stats && (
         <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(180px, 1fr))', gap: 16 }}>
           {[
@@ -391,7 +404,7 @@ export const TeacherDashboard: React.FC = () => {
             { label: 'Submissions', value: stats.submission_count, icon: '📬' },
             { label: 'Pending Review', value: stats.pending_review_count, icon: '⏳' },
           ].map(s => (
-            <div key={s.label} style={{ background: '#fff', border: '1px solid #dfe5f0', borderRadius: 14, padding: 20, textAlign: 'left' }}>
+            <div key={s.label} style={{ background: '#f9fafb', border: '1px solid #e5e7eb', borderRadius: 12, padding: 20, textAlign: 'center' }}>
               <div style={{ fontSize: 32 }}>{s.icon}</div>
               <div style={{ fontSize: 36, fontWeight: 700 }}>{s.value}</div>
               <div style={{ color: '#6b7280', fontSize: 14 }}>{s.label}</div>
@@ -400,29 +413,15 @@ export const TeacherDashboard: React.FC = () => {
         </div>
       )}
 
-      {tab === 'dashboard' && <section className="teacher-subject-section"><h2 className="teacher-section-title">Teach by subject</h2><div className="teacher-subject-grid">{SUBJECTS.map(s=><button className="teacher-subject-card" key={s.id} onClick={()=>{setTab('lessons');setSubjectFilter(s.id);setLessonForm(f=>({...f,subject:s.name}));}}><span style={{background:s.color}} aria-hidden="true">{s.symbol}</span><strong>{s.name}</strong><small>{TOPICS.filter(t=>t.subject===s.id).length} built-in student topics</small></button>)}</div></section>}
-      {tab === 'classrooms' && <div>
-        <section style={formStyle}><h2 style={formH}>Your classrooms</h2>{currentUser.classrooms.length ? <ul className="teacher-room-list">{currentUser.classrooms.map(room=><li key={room}><strong>{room.replace(/_/g,' ')}</strong><button style={btnStyle} onClick={()=>changeRoom(room)} disabled={room===classroomId}>{room===classroomId?'Selected':'Select classroom'}</button></li>)}</ul> : <p>No classroom has been assigned to your account yet. Create one below.</p>}</section>
-        <form style={formStyle} onSubmit={createRoom}><h2 style={formH}>Create classroom</h2><label style={labelStyle}>Classroom name<input style={inputStyle} required maxLength={100} value={roomName} onChange={e=>setRoomName(e.target.value)}/></label><label style={labelStyle}>Unique classroom code (letters, numbers, hyphen or underscore)<input style={inputStyle} required pattern="[A-Za-z0-9_-]+" maxLength={70} value={roomCode} onChange={e=>setRoomCode(e.target.value)}/></label><button disabled={roomBusy} style={btnStyle}>Create classroom</button></form>
-        {classroomId && <form style={formStyle} onSubmit={enroll}><h2 style={formH}>Enroll an existing student</h2><p>Enrollment applies to {classroomId}.</p><label style={labelStyle}>Student email<input style={inputStyle} type="email" required value={studentEmail} onChange={e=>setStudentEmail(e.target.value)}/></label><button disabled={roomBusy} style={btnStyle}>Enroll student</button></form>}
-      </div>}
-      {tab === 'live' && <section style={formStyle}><h2 style={formH}>Live classroom broadcast</h2><p className="teacher-connection" role="status">{isConnected?'● Connected to '+classroomId:'○ Not connected yet. Check your backend and classroom membership.'}</p><form onSubmit={e=>{e.preventDefault(); if(sendMessage({type:'teacher_message',text:broadcastText.trim(),source:'teacher_dashboard'})){flash('Broadcast sent.');setBroadcastText('');}else flash('Broadcast unavailable. Reconnect and retry.',true);}}>
-        <label style={labelStyle}>Message or lesson excerpt<textarea style={{...inputStyle,height:140}} required value={broadcastText} onChange={e=>setBroadcastText(e.target.value)}/></label>
-        {broadcastText.trim() && <div className="teacher-preview-panel"><strong>Student caption</strong><p>{broadcastText}</p><strong>Automated ISL gloss preview (not a verified translation)</strong><p>{processSentenceToISL(broadcastText).gloss}</p></div>}
-        <button style={btnStyle} disabled={!isConnected || !broadcastText.trim()}>Broadcast to classroom</button></form></section>}
       {/* ---- Lessons ---- */}
       {tab === 'lessons' && (
         <div>
           <form onSubmit={handleCreateLesson} style={formStyle} aria-label="Create lesson">
             <h2 style={formH}>Create New Lesson</h2>
-            <p style={{ color: '#526078', fontSize: 14, marginBottom: 12 }}>Create a draft with audio-ready text and automatic vocabulary gloss. Review it before sharing with students.</p>
-            <label style={labelStyle}>Start from a curriculum template (optional)
-              <select style={inputStyle} value="" onChange={e=>{const t=TOPICS.find(t=>t.id===e.target.value); if(t)setLessonForm({title:t.title,subject:SUBJECTS.find(s=>s.id===t.subject)!.name,grade_level:'',summary:t.description,content:t.sections.map(s=>s.heading+'\n'+s.text).join('\n\n')});}}>
-                <option value="">Choose a starter topic</option>{TOPICS.filter(t=>subjectFilter==='all'||t.subject===subjectFilter).map(t=><option key={t.id} value={t.id}>{t.title}</option>)}
-              </select></label>
-            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit,minmax(160px,1fr))', gap: 10, marginBottom: 10 }}>
+            <p style={{ color: '#6b7280', fontSize: 13, marginBottom: 12 }}>Lesson will auto-generate Blind (audio narration) and Deaf (ISL gloss) adaptations.</p>
+            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit,minmax(150px,1fr))', gap: 10, marginBottom: 10 }}>
               <label style={labelStyle}>Title *<input style={inputStyle} value={lessonForm.title} required onChange={e => setLessonForm(f => ({ ...f, title: e.target.value }))} /></label>
-              <label style={labelStyle}>Subject *<input style={inputStyle} value={lessonForm.subject} list="teacher-subjects" required onChange={e => setLessonForm(f => ({ ...f, subject: e.target.value }))} /></label>
+              <label style={labelStyle}>Subject *<input style={inputStyle} list="subject-options" value={lessonForm.subject} required onChange={e => setLessonForm(f => ({ ...f, subject: e.target.value }))} /></label>
               <label style={labelStyle}>Grade/Class *<input style={inputStyle} value={lessonForm.grade_level} required onChange={e => setLessonForm(f => ({ ...f, grade_level: e.target.value }))} /></label>
             </div>
             <label style={labelStyle}>Summary / Introduction
@@ -434,7 +433,7 @@ export const TeacherDashboard: React.FC = () => {
             <button type="submit" style={btnStyle}>+ Create Lesson</button>
           </form>
 
-          <div className="teacher-table-scroll"><table style={{ width: '100%', borderCollapse: 'collapse', marginTop: 8 }}>
+          <div style={{overflowX:"auto"}}><table style={{ width: '100%', borderCollapse: 'collapse', marginTop: 8 }}>
             <thead>
               <tr style={{ borderBottom: '2px solid #e5e7eb', textAlign: 'left' }}>
                 <th style={th}>ID</th><th style={th}>Title</th><th style={th}>Subject</th><th style={th}>Grade</th>
@@ -478,9 +477,9 @@ export const TeacherDashboard: React.FC = () => {
               Upload PDF, PPT/PPTX, DOC/DOCX, images, audio, or video (max 50 MB).
               File is stored server-side — no API keys exposed to browser.
             </p>
-            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit,minmax(160px,1fr))', gap: 10 }}>
+            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit,minmax(150px,1fr))', gap: 10 }}>
               <label style={labelStyle}>Title *<input style={inputStyle} value={uploadTitle} required onChange={e => setUploadTitle(e.target.value)} /></label>
-              <label style={labelStyle}>Subject<input style={inputStyle} value={uploadSubject} list="teacher-subjects" onChange={e => setUploadSubject(e.target.value)} /></label>
+              <label style={labelStyle}>Subject<input style={inputStyle} list="subject-options" value={uploadSubject} onChange={e => setUploadSubject(e.target.value)} /></label>
             </div>
             <label style={labelStyle}>Description
               <input style={inputStyle} value={uploadDescription} onChange={e => setUploadDescription(e.target.value)} />
@@ -511,7 +510,7 @@ export const TeacherDashboard: React.FC = () => {
             <label style={labelStyle}>Title *
               <input style={inputStyle} value={matForm.title} required onChange={e => setMatForm(f => ({ ...f, title: e.target.value }))} />
             </label>
-            <label style={labelStyle}>Subject <input style={inputStyle} list="teacher-subjects" value={matForm.subject || ''} onChange={e=>setMatForm(f=>({...f,subject:e.target.value}))}/></label>
+            <label style={labelStyle}>Subject<input list="subject-options" value={matForm.subject||''} onChange={e=>setMatForm(f=>({...f,subject:e.target.value}))} style={inputStyle}/></label>
             <label style={labelStyle}>Type
               <select style={inputStyle} value={matForm.material_type} onChange={e => setMatForm(f => ({ ...f, material_type: e.target.value }))}>
                 {['notes', 'transcript', 'diagram', 'assignment'].map(t => <option key={t}>{t}</option>)}
@@ -567,9 +566,9 @@ export const TeacherDashboard: React.FC = () => {
         <div>
           <form onSubmit={handleCreateAssignment} style={formStyle} aria-label="Create assignment">
             <h2 style={formH}>Create Assignment</h2>
-            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit,minmax(160px,1fr))', gap: 10 }}>
+            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit,minmax(150px,1fr))', gap: 10 }}>
               <label style={labelStyle}>Title *<input style={inputStyle} value={assignForm.title} required onChange={e => setAssignForm(f => ({ ...f, title: e.target.value }))} /></label>
-              <label style={labelStyle}>Subject *<input style={inputStyle} value={assignForm.subject} list="teacher-subjects" required onChange={e => setAssignForm(f => ({ ...f, subject: e.target.value }))} /></label>
+              <label style={labelStyle}>Subject *<input style={inputStyle} list="subject-options" value={assignForm.subject} required onChange={e => setAssignForm(f => ({ ...f, subject: e.target.value }))} /></label>
               <label style={labelStyle}>Grade Level *<input style={inputStyle} value={assignForm.grade_level} required onChange={e => setAssignForm(f => ({ ...f, grade_level: e.target.value }))} /></label>
             </div>
             <label style={labelStyle}>Deadline<input style={inputStyle} type="datetime-local" value={assignForm.deadline || ''} onChange={e => setAssignForm(f => ({ ...f, deadline: e.target.value }))} /></label>
@@ -581,10 +580,10 @@ export const TeacherDashboard: React.FC = () => {
           </form>
           <ul style={{ listStyle: 'none', padding: 0, marginTop: 16 }}>
             {assignments.filter(a=>subjectMatches(a.subject)).map(a => (
-              <li key={a.id} style={cardStyle}><button className="teacher-assignment-link" onClick={async () => { try { setSelectedAssignment(await teacherApi.getAssignment(a.id)); } catch(e) { flash(e instanceof Error ? e.message : 'Could not load assignment.', true); } }}>
+              <li key={a.id} style={{ ...cardStyle, cursor: 'pointer' }} onClick={() => { setSelectedAssignment(a); teacherApi.getAssignment(a.id).then(setSelectedAssignment); }}>
                 <strong>{a.title}</strong> <span style={{ color: '#6b7280', fontSize: 13 }}>{a.subject} · {a.grade_level}</span>
                 {a.deadline && <span style={{ marginLeft: 8, color: '#dc2626', fontSize: 13 }}>Due: {new Date(a.deadline).toLocaleDateString()}</span>}
-                <span style={{ marginLeft: 8, background: '#e0e7ff', borderRadius: 4, padding: '2px 8px', fontSize: 12 }}>{(a.submissions || []).length} submissions</span></button>
+                <span style={{ marginLeft: 8, background: '#e0e7ff', borderRadius: 4, padding: '2px 8px', fontSize: 12 }}>{a.submissions.length} submissions</span>
               </li>
             ))}
           </ul>
@@ -597,8 +596,8 @@ export const TeacherDashboard: React.FC = () => {
           <button onClick={() => setSelectedAssignment(null)} style={{ ...btnStyle, background: '#6b7280', marginBottom: 16 }}>← Back to Assignments</button>
           <h2>{selectedAssignment.title}</h2>
           <p style={{ color: '#374151' }}>{selectedAssignment.instructions}</p>
-          {(selectedAssignment.submissions || []).length === 0 && <p style={{ color: '#9ca3af' }}>No submissions yet.</p>}
-          {(selectedAssignment.submissions || []).map(sub => (
+          {selectedAssignment.submissions.length === 0 && <p style={{ color: '#9ca3af' }}>No submissions yet.</p>}
+          {selectedAssignment.submissions.map(sub => (
             <div key={sub.id} style={{ ...cardStyle, marginBottom: 12 }}>
               <strong>{sub.student_name}</strong> <span style={{ color: '#6b7280', fontSize: 12 }}>({sub.student_id}) · {sub.accessibility_mode}</span>
               <span style={{ marginLeft: 8, padding: '2px 6px', borderRadius: 4, fontSize: 12, background: sub.status === 'reviewed' ? '#d1fae5' : '#fef3c7' }}>{sub.status}</span>
@@ -606,12 +605,12 @@ export const TeacherDashboard: React.FC = () => {
               {sub.grade && <p style={{ color: '#059669' }}>Grade: {sub.grade}</p>}
               {sub.feedback && <p style={{ color: '#6b7280' }}>Feedback: {sub.feedback}</p>}
               <div style={{ marginTop: 8, display: 'flex', gap: 8, flexWrap: 'wrap' }}>
-                <input aria-label={'Grade for ' + sub.student_name} placeholder="Grade" style={{ ...inputStyle, flex: '0 0 80px' }}
-                  value={feedbackForm[sub.id]?.grade ?? sub.grade ?? ''}
-                  onChange={e => setFeedbackForm(f => ({ ...f, [sub.id]: { grade: e.target.value, feedback: f[sub.id]?.feedback ?? sub.feedback ?? '' } }))} />
-                <input aria-label={'Feedback for ' + sub.student_name} placeholder="Feedback" style={{ ...inputStyle, flex: 1 }}
-                  value={feedbackForm[sub.id]?.feedback ?? sub.feedback ?? ''}
-                  onChange={e => setFeedbackForm(f => ({ ...f, [sub.id]: { grade: f[sub.id]?.grade ?? sub.grade ?? '', feedback: e.target.value } }))} />
+                <input placeholder="Grade" style={{ ...inputStyle, flex: '0 0 80px' }}
+                  value={feedbackForm[sub.id]?.grade || sub.grade || ''}
+                  onChange={e => setFeedbackForm(f => ({ ...f, [sub.id]: { ...f[sub.id], grade: e.target.value } }))} />
+                <input placeholder="Feedback" style={{ ...inputStyle, flex: 1 }}
+                  value={feedbackForm[sub.id]?.feedback || sub.feedback || ''}
+                  onChange={e => setFeedbackForm(f => ({ ...f, [sub.id]: { ...f[sub.id], feedback: e.target.value } }))} />
                 <button style={btnStyle} onClick={() => handleFeedback(selectedAssignment.id, sub.id)}>Save</button>
               </div>
             </div>
@@ -620,9 +619,8 @@ export const TeacherDashboard: React.FC = () => {
       )}
 
       {/* ---- Progress ---- */}
-      {tab === 'progress' && !loading && progress.length===0 && <div className="teacher-empty"><h2>No classroom progress yet</h2><p>Server-recorded learning progress appears here when enrolled students have progress records. Built-in practice quiz scores are saved to each learner's device.</p></div>}
-      {tab === 'progress' && progress.length>0 && (
-        <div className="teacher-table-scroll"><table style={{ width: '100%', borderCollapse: 'collapse' }}>
+      {tab === 'progress' && (
+        <div style={{overflowX:"auto"}}><table style={{ width: '100%', borderCollapse: 'collapse' }}>
           <thead>
             <tr style={{ borderBottom: '2px solid #e5e7eb', textAlign: 'left' }}>
               <th style={th}>Student</th><th style={th}>Lesson</th><th style={th}>Mode</th><th style={th}>Status</th><th style={th}>%</th><th style={th}>Quiz</th>
@@ -645,12 +643,13 @@ export const TeacherDashboard: React.FC = () => {
 
       {/* ---- Announce ---- */}
       {tab === 'announce' && (
+        <>
         <form onSubmit={handleAnnounce} style={formStyle} aria-label="Post announcement">
           <h2 style={formH}>Post Announcement</h2>
           <p style={{ color: '#6b7280', fontSize: 13, marginBottom: 12 }}>Announcements are delivered to both Blind (audio) and Deaf (visual/ISL) students.</p>
           <label style={labelStyle}>Title *<input style={inputStyle} value={announceForm.title} required onChange={e => setAnnounceForm(f => ({ ...f, title: e.target.value }))} /></label>
           <label style={labelStyle}>Content *<textarea style={{ ...inputStyle, height: 100 }} value={announceForm.content} required onChange={e => setAnnounceForm(f => ({ ...f, content: e.target.value }))} /></label>
-          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit,minmax(160px,1fr))', gap: 10 }}>
+          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit,minmax(150px,1fr))', gap: 10 }}>
             <label style={labelStyle}>Audio Priority (Blind)
               <select style={inputStyle} value={announceForm.audio_priority} onChange={e => setAnnounceForm(f => ({ ...f, audio_priority: e.target.value }))}>
                 {['critical', 'high', 'normal', 'low'].map(v => <option key={v}>{v}</option>)}
@@ -667,6 +666,13 @@ export const TeacherDashboard: React.FC = () => {
           </label>
           <button type="submit" style={btnStyle}>📢 Post Announcement</button>
         </form>
+        <form style={formStyle} onSubmit={e=>{e.preventDefault();if(sendMessage({type:'teacher_message',text:broadcastText.trim(),source:'teacher_dashboard'})){flash('Broadcast sent.');setBroadcastText('');}else flash('Live connection unavailable.',true);}}>
+          <h2 style={formH}>Live message</h2>
+          <p role="status" style={{fontSize:13,color:'#666'}}>{isConnected?'Connected':'Not connected'}</p>
+          <label style={labelStyle}>Message<textarea value={broadcastText} onChange={e=>setBroadcastText(e.target.value)} style={inputStyle} required/></label>
+          <button style={btnStyle} disabled={!isConnected||!broadcastText.trim()}>Send live message</button>
+        </form>
+        </>
       )}
 
       {/* ---- Parents ---- */}
@@ -701,7 +707,6 @@ export const TeacherDashboard: React.FC = () => {
         </div>
       )}
       </>}
-      </section></div></main>
     </div>
   );
 };
@@ -709,8 +714,8 @@ export const TeacherDashboard: React.FC = () => {
 // --- Shared micro styles ---
 const th: React.CSSProperties = { padding: '8px 12px', fontWeight: 600, color: '#374151' };
 const td: React.CSSProperties = { padding: '8px 12px', color: '#374151', fontSize: 14 };
-const cardStyle: React.CSSProperties = { background: '#fff', border: '1px solid #dce2ee', borderRadius: 12, padding: '12px 16px', marginBottom: 8 };
-const formStyle: React.CSSProperties = { background: '#ffffff', border: '1px solid #dce2ee', borderRadius: 16, padding: 24, marginBottom: 24 };
+const cardStyle: React.CSSProperties = { background: '#f9fafb', border: '1px solid #e5e7eb', borderRadius: 10, padding: '12px 16px', marginBottom: 8 };
+const formStyle: React.CSSProperties = { background: '#f9fafb', border: '1px solid #e5e7eb', borderRadius: 12, padding: 20, marginBottom: 24 };
 const formH: React.CSSProperties = { fontSize: 18, fontWeight: 700, marginBottom: 12 };
 const labelStyle: React.CSSProperties = { display: 'flex', flexDirection: 'column', gap: 4, marginBottom: 12, fontSize: 14, color: '#374151' };
 const inputStyle: React.CSSProperties = { padding: '8px 10px', border: '1px solid #d1d5db', borderRadius: 6, fontSize: 14, width: '100%', boxSizing: 'border-box' };

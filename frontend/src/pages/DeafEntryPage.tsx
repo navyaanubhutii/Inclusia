@@ -1,8 +1,8 @@
-import { Link } from 'react-router-dom';
 import React, { useEffect, useState, useRef, useCallback } from 'react';
 import { ModeSwitcher } from '@/components/ModeSwitcher';
 import { SkipLink } from '@/components/SkipLink';
 import { StatusBadge } from '@/components/StatusBadge';
+import { SubjectLessons } from '@/components/SubjectLessons';
 import { ClassroomFeed } from '@/components/ClassroomFeed';
 import { useWebSocket } from '@/hooks/useWebSocket';
 import { useSpeechRecognition } from '@/hooks/useSpeechRecognition';
@@ -10,7 +10,6 @@ import { processSentenceToISL, ISLProcessedSentence } from '@/utils/islEngine';
 import {
   getDeafAnnouncements,
   getLessons,
-  getDeafLesson,
   getHealth,
   simplifySentence,
   summariseLesson,
@@ -20,7 +19,6 @@ import {
 import {
   DeafAnnouncementView,
   Lesson,
-  DeafLessonView,
 } from '@/types/api';
 import {
   Mic,
@@ -29,13 +27,11 @@ import {
   Camera,
   Search,
   Radio,
-  ChevronRight,
 } from 'lucide-react';
 
 export const DeafEntryPage: React.FC = () => {
   const [announcements, setAnnouncements] = useState<DeafAnnouncementView[]>([]);
   const [lessons, setLessons] = useState<Lesson[]>([]);
-  const [selectedLesson, setSelectedLesson] = useState<DeafLessonView | null>(null);
   const [isLoading, setIsLoading] = useState<boolean>(true);
   const [apiError, setApiError] = useState<string | null>(null);
   const [apiConnected, setApiConnected] = useState<boolean | null>(null);
@@ -71,7 +67,7 @@ export const DeafEntryPage: React.FC = () => {
   useEffect(() => {
     if (!lastMessage) return;
 
-    if (lastMessage.type === 'speech_input' || lastMessage.type === 'broadcast') {
+    if (lastMessage.type === 'speech_input' || lastMessage.type === 'broadcast' || lastMessage.type === 'teacher_message') {
       setInputText(lastMessage.text);
       const processed = processSentenceToISL(lastMessage.text);
       setCurrentISL(processed);
@@ -118,15 +114,14 @@ export const DeafEntryPage: React.FC = () => {
 
         const [announcementsData, lessonsData] = await Promise.all([
           getDeafAnnouncements().catch(() => []),
-          getLessons({ limit: 5 }).catch(() => []),
+          getLessons({ limit: 100 }).catch(() => []),
         ]);
 
         setAnnouncements(announcementsData);
         setLessons(lessonsData);
       } catch (err) {
         setApiConnected(false);
-        const errorMsg = (err as Error).message || 'Unable to connect to Inclusia backend.';
-        setApiError(errorMsg);
+        setApiError('Classroom server unavailable. Built-in subjects still work.');
       } finally {
         setIsLoading(false);
       }
@@ -208,19 +203,6 @@ export const DeafEntryPage: React.FC = () => {
     }
   };
 
-  const handleSelectLesson = async (lessonId: number) => {
-    try {
-      const deafView = await getDeafLesson(lessonId);
-      setSelectedLesson(deafView);
-      if (deafView.isl_gloss) {
-        setInputText(deafView.isl_gloss);
-        handleTranslate(deafView.isl_gloss);
-      }
-    } catch {
-      // ignore
-    }
-  };
-
   return (
     <div className="min-h-screen bg-inclusia-bg text-ink-900 flex flex-col justify-between selection:bg-teal-200">
       <SkipLink targetId="main-content" label="Skip to Deaf Visual Controls" />
@@ -228,7 +210,7 @@ export const DeafEntryPage: React.FC = () => {
       <ModeSwitcher currentMode="deaf" />
 
       {/* Main Content Area */}
-      <main id="main-content" className="flex-1 max-w-6xl mx-auto w-full px-6 py-8 space-y-8">
+      <main id="main-content" tabIndex={-1} className="flex-1 max-w-6xl mx-auto w-full px-6 py-8 space-y-8">
         {/* Header Bar */}
         <div className="border-b border-teal-100 pb-6 flex flex-wrap items-center justify-between gap-4">
           <div>
@@ -258,10 +240,7 @@ export const DeafEntryPage: React.FC = () => {
           </div>
         </div>
 
-        <Link to="/learn?mode=deaf" className="block rounded-2xl border p-5 bg-teal-50 text-teal-950 border-teal-300 hover:shadow-lg focus-visible:ring-4">
-          <span className="font-bold text-lg">Explore your subjects →</span>
-          <span className="block text-sm mt-1">Mathematics, English, Geography, Science, History and Computer Science. Guided lessons and quizzes with saved progress.</span>
-        </Link>
+
         {/* Navigation Tabs */}
         <div className="flex gap-2 border-b border-indigo-100 pb-2">
           <button
@@ -295,7 +274,7 @@ export const DeafEntryPage: React.FC = () => {
                 : 'bg-white text-ink-700 hover:bg-teal-50'
             }`}
           >
-            Curriculum Lessons ({lessons.length})
+            Curriculum Lessons
           </button>
         </div>
 
@@ -326,6 +305,7 @@ export const DeafEntryPage: React.FC = () => {
               <div className="flex gap-2">
                 <input
                   type="text"
+                  id="isl-text-input" aria-label="Text for ISL vocabulary player"
                   value={inputText}
                   onChange={(e) => {
                     setInputText(e.target.value);
@@ -590,60 +570,15 @@ export const DeafEntryPage: React.FC = () => {
           </div>
         )}
 
-        {/* Lessons Tab */}
-        {activeTab === 'lessons' && (
-          <div className="space-y-4">
-            <h2 className="text-lg font-bold text-ink-900">Curriculum Visual Lessons</h2>
-            {isLoading && <p className="text-xs text-teal-700 italic">Loading curriculum lessons and adaptations...</p>}
-            {apiError && (
-              <p className="text-xs text-rose-600 font-mono bg-rose-50 p-3 rounded-lg border border-rose-200">
-                {apiError}
-              </p>
-            )}
-            {selectedLesson && (
-              <div className="p-4 bg-teal-50 border border-teal-300 rounded-xl space-y-2">
-                <div className="flex items-center justify-between">
-                  <span className="text-xs font-bold uppercase tracking-wider text-teal-800">Active Visual Lesson</span>
-                  <span className="text-xs text-teal-700 font-mono">{selectedLesson.subject}</span>
-                </div>
-                <h3 className="text-base font-bold text-ink-900">{selectedLesson.title}</h3>
-                {selectedLesson.isl_gloss && (
-                  <p className="text-xs font-mono bg-white p-2 rounded border border-teal-200 text-teal-900">
-                    ISL Gloss: {selectedLesson.isl_gloss}
-                  </p>
-                )}
-              </div>
-            )}
-            {lessons.length === 0 ? (
-              <p className="text-xs text-ink-500">No lessons loaded.</p>
-            ) : (
-              <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-                {lessons.map((lesson) => (
-                  <div
-                    key={lesson.id}
-                    className="p-5 bg-white border border-teal-100 rounded-2xl space-y-3 hover:border-teal-400 transition-colors"
-                  >
-                    <div className="flex items-center justify-between">
-                      <h3 className="font-bold text-ink-900 text-sm">{lesson.title}</h3>
-                      <span className="text-xs font-mono text-teal-700 bg-teal-50 px-2 py-0.5 rounded">
-                        {lesson.subject}
-                      </span>
-                    </div>
-                    <p className="text-xs text-ink-600 line-clamp-2">{lesson.content}</p>
-                    <button
-                      type="button"
-                      onClick={() => handleSelectLesson(lesson.id)}
-                      className="text-xs font-bold text-teal-700 hover:text-teal-900 flex items-center gap-1"
-                    >
-                      <span>Load into ISL Sign Player</span>
-                      <ChevronRight className="w-3.5 h-3.5" />
-                    </button>
-                  </div>
-                ))}
-              </div>
-            )}
-          </div>
-        )}
+        {/* Lessons stay in the existing curriculum tab. */}
+        <div hidden={activeTab !== 'lessons'}>
+          {isLoading&&<p role="status" className="text-xs text-teal-700">Loading teacher lessons…</p>}
+          {apiError&&<p role="status" className="text-xs text-rose-700">{apiError}</p>}
+          <SubjectLessons mode="deaf" lessons={lessons} onSignPreview={text=>{
+            setInputText(text);handleTranslate(text);setActiveTab('translate');
+            requestAnimationFrame(()=>document.getElementById('isl-text-input')?.focus());
+          }}/>
+        </div>
       </main>
 
       {/* Classroom Feed */}

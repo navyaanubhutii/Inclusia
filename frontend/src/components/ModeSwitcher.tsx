@@ -28,14 +28,14 @@ export const ModeSwitcher: React.FC<ModeSwitcherProps> = ({ currentMode, onModeC
     <header className="border-b border-indigo-100 bg-white px-4 py-3 sm:px-6 shadow-sm">
       <div className="max-w-7xl mx-auto flex flex-wrap items-center justify-between gap-3">
         <div className="flex items-center gap-3">
-          <div className="flex items-center gap-2 cursor-pointer" onClick={() => handleSwitch('unset')}>
+          <button type="button" aria-label="Return to Inclusia gateway" className="flex items-center gap-2 cursor-pointer focus-visible:ring-2 focus-visible:ring-indigo-600 rounded" onClick={() => handleSwitch('unset')}>
             <span className="w-8 h-8 rounded-lg bg-indigo-600 flex items-center justify-center text-white font-black text-sm">
               IN
             </span>
             <span className="font-bold text-lg text-ink-900 tracking-tight">
               Inclusia <span className="text-indigo-600 font-normal text-sm">| Inclusive Platform</span>
             </span>
-          </div>
+          </button>
           <span
             className="text-xs px-2.5 py-0.5 rounded-full font-medium bg-indigo-50 text-indigo-700 border border-indigo-200"
             role="status"
