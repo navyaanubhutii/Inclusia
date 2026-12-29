@@ -9,7 +9,7 @@ from fastapi import APIRouter, Depends, HTTPException, Query, UploadFile, File, 
 from sqlalchemy.orm import Session
 
 from app.api.deps import get_db, require_teacher, verify_classroom_membership
-from app.models.user import User, Classroom
+from app.models.user import User, Classroom, ClassroomEnrollment
 from app.models.lesson import Lesson
 from app.models.material import TeacherMaterial
 from app.models.announcement import ClassroomAnnouncement
@@ -75,8 +75,11 @@ def get_dashboard(
     if teacher.role != "admin":
         ann_query = ann_query.filter(ClassroomAnnouncement.classroom_id.in_(classroom_ids))
 
+    lesson_query = db.query(Lesson)
+    if teacher.role != "admin":
+        lesson_query = lesson_query.filter(Lesson.teacher_id == str(teacher.id))
     return {
-        "lesson_count": db.query(Lesson).count(),
+        "lesson_count": lesson_query.count(),
         "announcement_count": ann_query.count(),
         "assignment_count": len(asgn_ids),
         "submission_count": sub_query.count() if asgn_ids else 0,
@@ -90,9 +93,13 @@ def get_dashboard(
 @router.get("/lessons")
 def list_lessons_for_teacher(
     db: Session = Depends(get_db),
-    _: User = Depends(require_teacher),
+    teacher: User = Depends(require_teacher),
 ):
-    lessons = db.query(Lesson).order_by(Lesson.created_at.desc()).all()
+    from sqlalchemy.orm import joinedload
+    query = db.query(Lesson).options(joinedload(Lesson.blind_adaptation), joinedload(Lesson.deaf_adaptation))
+    if teacher.role != "admin":
+        query = query.filter(Lesson.teacher_id == str(teacher.id))
+    lessons = query.order_by(Lesson.created_at.desc()).all()
     result = []
     for lesson in lessons:
         material_count = db.query(TeacherMaterial).filter(
@@ -138,6 +145,7 @@ def create_lesson_teacher(
         summary=body.get("summary", ""),
         language=body.get("language", "en"),
         teacher_id=str(teacher.id),
+        is_published=False,
     )
     lesson = lesson_service.create_lesson(db=db, lesson_in=lesson_in)
     return lesson
@@ -152,6 +160,8 @@ def publish_lesson(
     lesson = db.query(Lesson).filter(Lesson.id == lesson_id).first()
     if not lesson:
         raise HTTPException(status_code=404, detail="Lesson not found.")
+    if teacher.role != "admin" and lesson.teacher_id != str(teacher.id):
+        raise HTTPException(status_code=403, detail="You do not own this lesson.")
     lesson.is_published = True
     db.commit()
     return {"id": lesson.id, "is_published": True}
@@ -166,6 +176,8 @@ def unpublish_lesson(
     lesson = db.query(Lesson).filter(Lesson.id == lesson_id).first()
     if not lesson:
         raise HTTPException(status_code=404, detail="Lesson not found.")
+    if teacher.role != "admin" and lesson.teacher_id != str(teacher.id):
+        raise HTTPException(status_code=403, detail="You do not own this lesson.")
     lesson.is_published = False
     db.commit()
     return {"id": lesson.id, "is_published": False}
@@ -490,9 +502,14 @@ def submit_feedback(
 @router.get("/progress")
 def get_progress_overview(
     db: Session = Depends(get_db),
-    _: User = Depends(require_teacher),
+    teacher: User = Depends(require_teacher),
 ):
-    rows = db.query(StudentProgress).order_by(StudentProgress.id.desc()).limit(200).all()
+    query = db.query(StudentProgress)
+    if teacher.role != "admin":
+        classroom_ids = _teacher_classroom_ids(teacher, db)
+        student_ids = [str(row.student_id) for row in db.query(ClassroomEnrollment.student_id).filter(ClassroomEnrollment.classroom_id.in_(classroom_ids)).all()]
+        query = query.filter(StudentProgress.student_id.in_(student_ids))
+    rows = query.order_by(StudentProgress.id.desc()).limit(200).all()
     return [
         {
             "id": r.id,

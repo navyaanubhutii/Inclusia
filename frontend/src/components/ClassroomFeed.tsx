@@ -16,7 +16,7 @@ interface Props {
   mode: 'blind' | 'deaf';
 }
 
-const DEFAULT_CLASSROOM = 'main_classroom';
+import { AUTH_SESSION_EVENT, getSelectedClassroom, setSelectedClassroom } from '@/services/apiConfig';
 
 function speak(text: string) {
   if (!window.speechSynthesis) return;
@@ -27,10 +27,21 @@ function speak(text: string) {
 }
 
 export const ClassroomFeed: React.FC<Props> = ({
-  classroomId = DEFAULT_CLASSROOM,
+  classroomId: initialClassroom,
   mode,
 }) => {
   const [currentUser, setCurrentUser] = useState<User | null>(() => getCurrentUser());
+  const [classroomId, setClassroomId] = useState(() => initialClassroom || getSelectedClassroom(getCurrentUser()?.classrooms || []));
+  useEffect(() => {
+    const sync = () => {
+      const next = getCurrentUser();
+      setCurrentUser(next && ['student','admin'].includes(next.role) ? next : null);
+      setClassroomId(getSelectedClassroom(next?.classrooms || []));
+    };
+    window.addEventListener(AUTH_SESSION_EVENT,sync);
+    sync();
+    return () => window.removeEventListener(AUTH_SESSION_EVENT,sync);
+  }, []);
   const [loginEmail, setLoginEmail] = useState(
     mode === 'blind' ? 'blind_student@inclusia.edu' : 'deaf_student@inclusia.edu'
   );
@@ -52,9 +63,12 @@ export const ClassroomFeed: React.FC<Props> = ({
     setAuthError(null);
     try {
       const resp = await authApi.login(e, p);
+      if (!['student','admin'].includes(resp.user.role)) { authApi.logout(); setAuthError('Please sign in with a student account.'); return; }
       setCurrentUser(resp.user);
+      const room = getSelectedClassroom(resp.user.classrooms);
+      setClassroomId(room); setSelectedClassroom(room);
       if (mode === 'blind') {
-        speak(`Welcome ${resp.user.name}. You are now signed in to classroom ${classroomId}.`);
+        speak(`Welcome ${resp.user.name}. You are now signed in${room ? ' to classroom ' + room : ''}.`);
       }
     } catch (err: unknown) {
       const msg = err instanceof Error ? err.message : 'Login failed';
@@ -77,7 +91,7 @@ export const ClassroomFeed: React.FC<Props> = ({
   };
 
   const loadFeed = useCallback(async () => {
-    if (!currentUser) return;
+    if (!currentUser || !classroomId) return;
     setLoading(true);
     setError(null);
     try {
@@ -100,12 +114,12 @@ export const ClassroomFeed: React.FC<Props> = ({
   }, [classroomId, mode, currentUser]);
 
   useEffect(() => {
-    if (currentUser) {
+    if (currentUser && classroomId) {
       loadFeed();
       const interval = setInterval(loadFeed, 60_000);
       return () => clearInterval(interval);
     }
-  }, [loadFeed, currentUser]);
+  }, [loadFeed, currentUser, classroomId]);
 
   const handleSubmit = async (assignment: ClassroomAssignment) => {
     const state = submitState[assignment.id] || { text: '', status: 'idle' };
@@ -130,6 +144,7 @@ export const ClassroomFeed: React.FC<Props> = ({
   const bgCard = isBlind ? '#1e1b4b' : '#f9fafb';
   const borderCard = isBlind ? '#4f46e5' : '#e5e7eb';
 
+  if (currentUser && !classroomId) return <section aria-label="Classroom access" style={{padding:20,background:bgCard,color:textColor,borderRadius:14}}><h2>No classroom assigned</h2><p>Ask your teacher to enroll your account. The subject learning hub is available without enrollment.</p><button type="button" onClick={handleSignOut}>Sign out</button></section>;
   // If student is not signed in, show an accessible sign-in panel
   if (!currentUser) {
     return (
@@ -247,6 +262,7 @@ export const ClassroomFeed: React.FC<Props> = ({
             Signed in as <strong>{currentUser.name}</strong> ({currentUser.email})
           </p>
         </div>
+        <label style={{color:textColor,fontSize:14}}>Classroom <select aria-label="Select classroom" value={classroomId} onChange={e=>{setFeed(null);setSelectedAssignment(null);setSubmitState({});announcedRef.current.clear();setClassroomId(e.target.value);setSelectedClassroom(e.target.value);}} style={{color:textColor,background:bgCard,border:'1px solid '+borderCard,padding:7,borderRadius:6}}>{currentUser.classrooms.map(room=><option key={room} value={room}>{room.replace(/_/g,' ')}</option>)}</select></label>
         <button
           onClick={handleSignOut}
           style={{

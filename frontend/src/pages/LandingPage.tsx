@@ -183,7 +183,7 @@ export const LandingPage: React.FC = () => {
   // Global keyboard shortcuts
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
-      if (['INPUT', 'TEXTAREA'].includes((e.target as HTMLElement)?.tagName)) {
+      if ((e.target as HTMLElement)?.closest('input, textarea, select, button, a, [contenteditable=true], [role=button]') || e.ctrlKey || e.altKey || e.metaKey || e.repeat) {
         return;
       }
 
@@ -506,6 +506,11 @@ export const LandingPage: React.FC = () => {
         </section>
 
         {/* Interactive ISL Live Demo Section */}
+        <section className="rounded-3xl bg-indigo-950 text-white p-8 md:p-10 flex flex-wrap gap-6 items-center justify-between" aria-label="Subject learning hub">
+          <div className="max-w-2xl"><h2 className="text-2xl md:text-3xl font-black">A world of subjects, at your fingertips.</h2>
+            <p className="mt-3 text-indigo-100">Explore Mathematics, English, Geography, Science, History and Computer Science. Read or listen to guided lessons, practise with quizzes, and track your progress without signing in.</p></div>
+          <button type="button" onClick={() => navigate('/learn')} className="rounded-xl bg-white text-indigo-900 font-bold px-5 py-3 focus-visible:ring-4">Explore subjects →</button>
+        </section>
         <section id="isl-demo" className="p-8 bg-white border border-indigo-100 rounded-3xl shadow-sm space-y-6">
           <div className="flex flex-wrap items-center justify-between gap-4 border-b border-indigo-50 pb-4">
             <div>

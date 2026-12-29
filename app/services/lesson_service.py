@@ -34,17 +34,15 @@ class LessonService:
         return query.order_by(Lesson.id.desc()).offset(skip).limit(limit).all()
 
     @staticmethod
-    def get_lesson_by_id(db: Session, lesson_id: int) -> Optional[Lesson]:
+    def get_lesson_by_id(db: Session, lesson_id: int, published_only: bool = True) -> Optional[Lesson]:
         """Fetch complete lesson by ID with all sensory adaptations loaded."""
-        return (
-            db.query(Lesson)
-            .options(
-                joinedload(Lesson.blind_adaptation),
-                joinedload(Lesson.deaf_adaptation)
-            )
-            .filter(Lesson.id == lesson_id)
-            .first()
-        )
+        query = db.query(Lesson).options(
+            joinedload(Lesson.blind_adaptation),
+            joinedload(Lesson.deaf_adaptation)
+        ).filter(Lesson.id == lesson_id)
+        if published_only:
+            query = query.filter(Lesson.is_published.is_(True))
+        return query.first()
 
     @staticmethod
     def create_lesson(db: Session, lesson_in: LessonCreate) -> Lesson:

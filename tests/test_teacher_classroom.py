@@ -749,3 +749,37 @@ def test_file_upload_unconfigured_storage_in_production(client, auth_setup, monk
     assert "File storage is currently unconfigured" in res.json()["detail"]
 
 
+
+
+def test_teacher_drafts_and_ownership(client, auth_setup):
+    owner = {"Authorization": f"Bearer {auth_setup['t1_token']}"}
+    other = {"Authorization": f"Bearer {auth_setup['t2_token']}"}
+    response = client.post("/api/v1/teacher/lessons", headers=owner, json={
+        "title": "Accessible geography draft", "subject": "Geography",
+        "grade_level": "Class 6", "content": "The four directions are north, east, south and west."
+    })
+    assert response.status_code == 201
+    lesson_id = response.json()["id"]
+    assert response.json()["is_published"] is False
+    for suffix in ("", "/blind", "/deaf"):
+        assert client.get(f"/api/v1/lessons/{lesson_id}{suffix}").status_code == 404
+    assert lesson_id in [l["id"] for l in client.get("/api/v1/teacher/lessons", headers=owner).json()]
+    assert lesson_id not in [l["id"] for l in client.get("/api/v1/teacher/lessons", headers=other).json()]
+    assert client.patch(f"/api/v1/teacher/lessons/{lesson_id}/publish", headers=other).status_code == 403
+    assert client.patch(f"/api/v1/teacher/lessons/{lesson_id}/publish", headers=owner).status_code == 200
+    for suffix in ("", "/blind", "/deaf"):
+        assert client.get(f"/api/v1/lessons/{lesson_id}{suffix}").status_code == 200
+
+
+def test_teacher_dashboard_new_classroom(client, auth_setup):
+    teacher = {"Authorization": f"Bearer {auth_setup['t1_token']}"}
+    student = {"Authorization": f"Bearer {auth_setup['s1_token']}"}
+    room = "test-" + uuid.uuid4().hex[:10]
+    response = client.post("/api/v1/auth/classrooms", headers=teacher, json={"id": room, "name": "Mathematics classroom"})
+    assert response.status_code == 201
+    assert room in client.get("/api/v1/auth/me", headers=teacher).json()["classrooms"]
+    assert client.get(f"/api/v1/classroom/{room}/feed", headers=student).status_code == 403
+    assert client.post("/api/v1/auth/enroll", headers=teacher, json={"classroom_id": room, "student_email": "s1@inclusia.edu"}).status_code == 200
+    assert room in client.get("/api/v1/auth/me", headers=student).json()["classrooms"]
+    assert client.get(f"/api/v1/classroom/{room}/feed", headers=student).status_code == 200
+    assert client.get(f"/api/v1/teacher/materials?classroom_id={room}", headers=teacher).status_code == 200
