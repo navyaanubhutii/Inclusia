@@ -15,7 +15,7 @@ from app.models.lesson import Lesson
 from app.models.material import TeacherMaterial, MaterialFile
 from app.models.announcement import ClassroomAnnouncement
 from app.models.assignment import Assignment, AssignmentSubmission
-from app.models.progress import StudentProgress
+from app.models.progress import ClassroomLearningProgress
 from app.schemas.assignment import (
     AssignmentCreate, AssignmentOut, SubmissionFeedback, SubmissionOut,
 )
@@ -566,12 +566,29 @@ async def teacher_notify_parent(
     student_email_q = body.get("student_email")
 
     student = None
-    if student_id:
-        student = db.query(User).filter(User.id == int(student_id), User.role == "student").first()
+    if student_id is not None:
+        try:
+            student_id = int(str(student_id))
+            if not 0 < student_id <= 2147483647:
+                raise ValueError
+        except (TypeError, ValueError):
+            raise HTTPException(status_code=422, detail="Invalid student ID.")
+        student = db.query(User).filter(User.id == student_id, User.role == "student").first()
     if not student and student_email_q:
         student = db.query(User).filter(User.email == student_email_q, User.role == "student").first()
     if not student:
         raise HTTPException(status_code=404, detail="Student not found.")
+
+    # Only report on students enrolled in this teacher's classrooms. Restrict
+    # both progress and submissions to that same set, even for shared students.
+    classroom_ids = [
+        row.classroom_id for row in db.query(ClassroomEnrollment.classroom_id)
+        .filter(ClassroomEnrollment.student_id == student.id,
+                ClassroomEnrollment.classroom_id.in_(_teacher_classroom_ids(teacher, db)))
+        .all()
+    ]
+    if not classroom_ids:
+        raise HTTPException(status_code=403, detail="Student is not enrolled in your classrooms.")
 
     if not student.parent_email:
         raise HTTPException(
@@ -582,15 +599,18 @@ async def teacher_notify_parent(
     # Build a simple progress summary from real DB data
     subs = (
         db.query(AssignmentSubmission)
-        .filter(AssignmentSubmission.student_id == str(student.id))
+        .join(Assignment, Assignment.id == AssignmentSubmission.assignment_id)
+        .filter(AssignmentSubmission.student_id == str(student.id),
+                Assignment.classroom_id.in_(classroom_ids))
         .order_by(AssignmentSubmission.submitted_at.desc())
         .limit(5)
         .all()
     )
     progress_rows = (
-        db.query(StudentProgress)
-        .filter(StudentProgress.student_id == str(student.id))
-        .order_by(StudentProgress.id.desc())
+        db.query(ClassroomLearningProgress)
+        .filter(ClassroomLearningProgress.student_id == student.id,
+                ClassroomLearningProgress.classroom_id.in_(classroom_ids))
+        .order_by(ClassroomLearningProgress.updated_at.desc(), ClassroomLearningProgress.id.desc())
         .limit(5)
         .all()
     )
@@ -599,7 +619,9 @@ async def teacher_notify_parent(
         for s in subs
     ]
     progress_lines = [
-        f"  - Lesson #{p.lesson_id}: {p.completion_percentage}% complete ({p.status})"
+        f"  - {p.lesson_title} ({p.subject}): {p.completion_percentage:g}% complete ({p.status.replace('_', ' ')})"
+        + (f", quiz score {p.quiz_score:g}%" if p.quiz_score is not None
+           else f", quiz {p.quiz_answered}/{p.quiz_total} answered" if p.quiz_total else "")
         for p in progress_rows
     ]
     custom_message = body.get("message", "")

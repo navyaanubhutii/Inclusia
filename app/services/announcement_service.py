@@ -1,6 +1,6 @@
 from typing import List, Optional
 from sqlalchemy.orm import Session
-from sqlalchemy import case
+from sqlalchemy import case, cast, String
 from app.models.announcement import ClassroomAnnouncement
 from app.models.enums import AudioPriority
 from app.schemas.announcement import (
@@ -62,7 +62,7 @@ class AnnouncementService:
                 AudioPriority.NORMAL.value: 3,
                 AudioPriority.LOW.value: 4,
             },
-            value=ClassroomAnnouncement.audio_priority,
+            value=cast(ClassroomAnnouncement.audio_priority, String),  # PostgreSQL enum vs string binds
             else_=5
         )
 
@@ -111,3 +111,4 @@ class AnnouncementService:
 
 
 announcement_service = AnnouncementService()
+

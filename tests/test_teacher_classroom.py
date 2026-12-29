@@ -4,6 +4,7 @@ Tests authentication, token validation, student identity spoofing prevention,
 classroom isolation, and WebSocket authorization for teachers and students.
 """
 import uuid
+import secrets
 import pytest
 from fastapi.testclient import TestClient
 from starlette.websockets import WebSocketDisconnect
@@ -31,7 +32,7 @@ def auth_setup():
         if not t1:
             t1 = User(
                 email="t1@inclusia.edu",
-                hashed_password=get_password_hash("pass123"),
+                hashed_password=get_password_hash(secrets.token_urlsafe(32)),
                 name="Teacher One",
                 role="teacher",
             )
@@ -43,7 +44,7 @@ def auth_setup():
         if not t2:
             t2 = User(
                 email="t2@inclusia.edu",
-                hashed_password=get_password_hash("pass123"),
+                hashed_password=get_password_hash(secrets.token_urlsafe(32)),
                 name="Teacher Two",
                 role="teacher",
             )
@@ -55,7 +56,7 @@ def auth_setup():
         if not s1:
             s1 = User(
                 email="s1@inclusia.edu",
-                hashed_password=get_password_hash("pass123"),
+                hashed_password=get_password_hash(secrets.token_urlsafe(32)),
                 name="Student One",
                 role="student",
                 accessibility_mode="blind",
@@ -68,7 +69,7 @@ def auth_setup():
         if not s2:
             s2 = User(
                 email="s2@inclusia.edu",
-                hashed_password=get_password_hash("pass123"),
+                hashed_password=get_password_hash(secrets.token_urlsafe(32)),
                 name="Student Two",
                 role="student",
                 accessibility_mode="deaf",
@@ -376,13 +377,14 @@ def test_student_ws_blocks_privileged_teacher_messages(client, auth_setup):
 # ===========================================================================
 
 def test_auth_registration_login_and_me(client):
-    unique_email = f"student_{uuid.uuid4().hex[:8]}@inclusia.edu"
+    unique_email = f"student_{uuid.uuid4().hex[:8]}@example.com"
+    test_password = secrets.token_urlsafe(32)
     # Register new student
     reg_res = client.post(
         "/api/v1/auth/register",
         json={
             "email": unique_email,
-            "password": "mypassword123",
+            "password": test_password,
             "name": "New Student",
             "role": "student",
             "accessibility_mode": "blind",
@@ -396,7 +398,7 @@ def test_auth_registration_login_and_me(client):
     # Login
     login_res = client.post(
         "/api/v1/auth/login",
-        json={"email": unique_email, "password": "mypassword123"},
+        json={"email": unique_email, "password": test_password},
     )
     assert login_res.status_code == 200
     token = login_res.json()["access_token"]
@@ -410,7 +412,7 @@ def test_auth_registration_login_and_me(client):
     # Login with bad password
     bad_res = client.post(
         "/api/v1/auth/login",
-        json={"email": unique_email, "password": "wrong_password"},
+        json={"email": unique_email, "password": secrets.token_urlsafe(32)},
     )
     assert bad_res.status_code == 401
 
@@ -612,16 +614,18 @@ def test_teacher_create_and_publish_lesson(client, auth_setup):
     assert pub.json()["is_published"] is True
 
 
-def test_teacher_notify_parent_workflow(client, auth_setup):
-    """Test teacher notify parent endpoint pulls parent_email from student DB record."""
-    headers = {"Authorization": f"Bearer {auth_setup['t1_token']}"}
+def test_teacher_notify_parent_workflow(client, auth_setup, monkeypatch):
+    """Report actual progress, including zero scores, only for the teacher's classrooms."""
+    import httpx
+    from app.core.config import settings
+    from app.models.progress import ClassroomLearningProgress
 
-    # Register a student with parent_email
+    headers = {"Authorization": f"Bearer {auth_setup['t1_token']}"}
     reg_res = client.post(
         "/api/v1/auth/register",
         json={
-            "email": f"stud_parent_{uuid.uuid4().hex[:6]}@inclusia.edu",
-            "password": "pass123password",
+            "email": f"stud_parent_{uuid.uuid4().hex[:6]}@example.com",
+            "password": secrets.token_urlsafe(32),
             "name": "Rohan With Parent",
             "role": "student",
             "accessibility_mode": "blind",
@@ -630,17 +634,60 @@ def test_teacher_notify_parent_workflow(client, auth_setup):
     )
     assert reg_res.status_code == 201
     student_id = reg_res.json()["user"]["id"]
+    with SessionLocal() as db:
+        for classroom, title, score in [(auth_setup["c1_id"], "Visible fractions", 0),
+                                         (auth_setup["c2_id"], "Private geography", 100)]:
+            db.add(ClassroomEnrollment(classroom_id=classroom, student_id=student_id))
+            db.add(ClassroomLearningProgress(
+                classroom_id=classroom, student_id=student_id, lesson_key="math-fractions",
+                lesson_title=title, subject="Maths", accessibility_mode="blind",
+                status="completed", completion_percentage=100, quiz_answered=3,
+                quiz_total=3, quiz_score=score,
+            ))
+            assignment = Assignment(classroom_id=classroom, title=title, instructions="Answer",
+                                    subject="Maths", grade_level="6")
+            db.add(assignment)
+            db.flush()
+            db.add(AssignmentSubmission(assignment_id=assignment.id, student_id=str(student_id)))
+            if classroom == auth_setup["c1_id"]:
+                allowed_assignment = assignment.id
+            else:
+                private_assignment = assignment.id
+        db.commit()
 
-    # Teacher sends progress report using student_id
+    captured = []
+    class FakeClient:
+        def __init__(self, **kwargs):
+            pass
+        async def __aenter__(self):
+            return self
+        async def __aexit__(self, *args):
+            pass
+        async def post(self, url, json):
+            captured.append(json)
+            return httpx.Response(200)
+
+    monkeypatch.setattr(settings, "N8N_WEBHOOK_URL", "https://example.invalid/webhook")
+    monkeypatch.setattr(httpx, "AsyncClient", FakeClient)
     notify_res = client.post(
         "/api/v1/teacher/notify-parent",
-        json={"student_id": student_id, "message": "Rohan did great in today's Braille reading lesson."},
+        json={"student_id": student_id, "message": "Keep up the good work!"},
         headers=headers,
     )
     assert notify_res.status_code == 200
-    notify_data = notify_res.json()
-    # In test mode without N8N_WEBHOOK_URL set, status is 'skipped' with reason
-    assert notify_data["status"] in ("sent", "skipped")
+    assert notify_res.json()["status"] == "sent"
+    assert captured[0]["email"] == "parent.rohan@example.com"
+    report = captured[0]["message"]
+    assert "Visible fractions (Maths): 100% complete (completed), quiz score 0%" in report
+    assert "Private geography" not in report
+    assert f"Assignment #{allowed_assignment}:" in report
+    assert f"Assignment #{private_assignment}:" not in report
+    assert "Keep up the good work!" in report
+    assert client.post("/api/v1/teacher/notify-parent",
+        json={"student_id": auth_setup["s2_id"]}, headers=headers).status_code == 403
+    assert client.post("/api/v1/teacher/notify-parent",
+        json={"student_id": "not-an-id"}, headers=headers).status_code == 422
+    assert len(captured) == 1
 
 
 def test_legacy_material_with_null_teacher_id_preserved_and_authorized(client, auth_setup):

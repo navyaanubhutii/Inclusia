@@ -14,6 +14,7 @@ import {
   playModeSwitchEarcon,
 } from '@/utils/earcon';
 import { useWebSocket } from '@/hooks/useWebSocket';
+import { useClassroomAnnouncements } from '@/hooks/useClassroomAnnouncements';
 import {
   getBlindAnnouncements,
   getLessons,
@@ -22,7 +23,6 @@ import {
   summariseLesson,
 } from '@/services/api';
 import {
-  BlindAnnouncementView,
   Lesson,
 } from '@/types/api';
 import { chordToChar, keysToBitmask, KEY_TO_DOT } from '@/utils/braille';
@@ -42,7 +42,7 @@ export const BlindEntryPage: React.FC = () => {
   const [audioStatus, setAudioStatus] = useState<'active' | 'blocked' | 'idle'>('idle');
   const [audioMode, setAudioMode] = useState<AudioFeedbackMode>(() => tts.getAudioMode());
   const [isSpeaking, setIsSpeaking] = useState<boolean>(false);
-  const [announcements, setAnnouncements] = useState<BlindAnnouncementView[]>([]);
+  const { announcements, announcementStatus } = useClassroomAnnouncements(getBlindAnnouncements);
   const [lessons, setLessons] = useState<Lesson[]>([]);
   const [isLoading, setIsLoading] = useState<boolean>(true);
   const [apiError, setApiError] = useState<string | null>(null);
@@ -174,13 +174,7 @@ export const BlindEntryPage: React.FC = () => {
         await getHealth();
         setApiConnected(true);
 
-        const [announcementsData, lessonsData] = await Promise.all([
-          getBlindAnnouncements().catch(() => []),
-          getLessons({ limit: 100 }).catch(() => []),
-        ]);
-
-        setAnnouncements(announcementsData);
-        setLessons(lessonsData);
+        setLessons(await getLessons({ limit: 100 }).catch(() => []));
       } catch (err) {
         setApiConnected(false);
         setApiError('Classroom server unavailable. Built-in subjects still work.');
@@ -738,12 +732,7 @@ export const BlindEntryPage: React.FC = () => {
             </h2>
           </div>
 
-          {isLoading && <p className="text-xs text-ink-400">Loading announcements...</p>}
-          {apiError && <p className="text-xs text-red-400">{apiError}</p>}
-
-          {!isLoading && announcements.length === 0 && (
-            <p className="text-xs text-ink-500 italic">No active teacher announcements.</p>
-          )}
+          {announcementStatus && <p role="status" className="text-xs text-ink-300">{announcementStatus}</p>}
 
           <div className="space-y-3">
             {announcements.map((ann) => (
@@ -774,6 +763,8 @@ export const BlindEntryPage: React.FC = () => {
           </div>
         </section>
 
+        {isLoading && <p role="status" className="text-xs text-ink-300">Loading teacher lessons…</p>}
+        {apiError && <p role="status" className="text-xs text-red-400">{apiError}</p>}
         <SubjectLessons mode="blind" lessons={lessons} onSpeak={speakText} onStop={handleStopSpeech} />
 
         {/* Classroom Feed (Announcements & Assignments) */}

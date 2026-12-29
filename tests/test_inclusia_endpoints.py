@@ -72,10 +72,9 @@ def test_tavily_search_safe_handling(client, monkeypatch):
 
 
 def test_parent_notification_validation(client):
-    # Empty message
-    res_empty = client.post("/api/notify-parents", json={"email": "parent@example.com", "message": ""})
-    assert res_empty.status_code == 200
-    assert res_empty.json()["status"] == "skipped"
+    # Retired public endpoint must never send arbitrary parent messages.
+    res = client.post("/api/notify-parents", json={"email": "parent@example.com", "message": "Test"})
+    assert res.status_code == 410
 
 
 def test_board_ocr_validation_unsupported_mime(client):
@@ -324,14 +323,28 @@ def test_local_revision_without_keys(client, monkeypatch):
 
 
 def test_material_upload_download_and_permissions(client):
-    def headers(email, password):
-        response = client.post("/api/v1/auth/login", json={"email":email,"password":password})
-        assert response.status_code == 200, response.text
-        return {"Authorization":"Bearer " + response.json()["access_token"]}
-    teacher = headers("teacher@inclusia.edu","teacher123")
-    learner = headers("deaf_student@inclusia.edu","student123")
+    # Isolated synthetic accounts rather than fixed demo login credentials.
+    import secrets
+    from app.core.database import SessionLocal
+    from app.core.security import create_access_token, get_password_hash
+    from app.models.user import User, Classroom, ClassroomEnrollment
+
+    room = "upload-test-" + secrets.token_hex(8)
+    with SessionLocal() as db:
+        owner = User(email=f"{room}-teacher@example.test", name="Upload teacher", role="teacher",
+                     hashed_password=get_password_hash(secrets.token_urlsafe(32)))
+        student = User(email=f"{room}-student@example.test", name="Upload student", role="student",
+                       hashed_password=get_password_hash(secrets.token_urlsafe(32)))
+        db.add_all([owner, student])
+        db.flush()
+        db.add(Classroom(id=room, name="Upload test", teacher_id=owner.id))
+        db.flush()
+        db.add(ClassroomEnrollment(classroom_id=room, student_id=student.id))
+        teacher = {"Authorization": "Bearer " + create_access_token({"sub": str(owner.id)})}
+        learner = {"Authorization": "Bearer " + create_access_token({"sub": str(student.id)})}
+        db.commit()
     body = b"%PDF-1.4 test classroom attachment"
-    data = {"title":"Physics notes","subject":"Science","classroom_id":"main_classroom","description":"A physics lesson"}
+    data = {"title":"Physics notes","subject":"Science","classroom_id":room,"description":"A physics lesson"}
     path = "/api/v1/teacher/materials/upload"
     resp = client.post(path, data=data, files={"file":("Physics notes.pdf", body, "application/octet-stream")}, headers=teacher)
     assert resp.status_code == 201, resp.text
@@ -349,7 +362,7 @@ def test_material_upload_download_and_permissions(client):
     try:
         assert client.patch(base+"/unpublish", headers=teacher).status_code == 200
         assert client.get(url, headers=learner).status_code == 404
-        assert all(m["id"] != material["id"] for m in client.get("/api/v1/classroom/main_classroom/materials", headers=learner).json())
+        assert all(m["id"] != material["id"] for m in client.get(f"/api/v1/classroom/{room}/materials", headers=learner).json())
         assert client.get(url, headers=teacher).content == body
         assert client.post(path, data=data, files={"file":("empty.pdf",b"","application/pdf")}, headers=teacher).status_code == 400
         assert client.post(path, data=data, files={"file":("script.html",b"<html>","text/html")}, headers=teacher).status_code == 415
