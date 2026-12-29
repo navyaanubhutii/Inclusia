@@ -5,6 +5,7 @@ import { getHealth } from '@/services/api';
 import { processSentenceToISL, ISLProcessedSentence } from '@/utils/islEngine';
 import { useAccessibilityDetection } from '@/hooks/useAccessibilityDetection';
 import { SkipLink } from '@/components/SkipLink';
+import { BrandMark } from '@/components/BrandMark';
 import { LiveAnnouncer } from '@/components/LiveAnnouncer';
 import { StatusBadge } from '@/components/StatusBadge';
 import { tts } from '@/utils/tts';
@@ -226,9 +227,7 @@ export const LandingPage: React.FC = () => {
       <header className="inclusia-header border-b border-indigo-100 bg-white lg:sticky lg:top-0 z-50 px-4 sm:px-6 py-3">
         <div className="max-w-6xl mx-auto flex flex-wrap items-center justify-between gap-3">
           <div className="flex items-center gap-3">
-            <div className="inclusia-mark w-10 h-10 rounded-xl bg-indigo-700 flex items-center justify-center text-white font-extrabold">
-              IN
-            </div>
+            <BrandMark className="w-11 h-11" />
             <div>
               <h1 className="text-xl font-black tracking-tight text-ink-900 flex items-center gap-2">
                 Inclusia
@@ -364,7 +363,7 @@ export const LandingPage: React.FC = () => {
 
         {/* Hero Section */}
         <section className="text-center max-w-4xl mx-auto pt-2 sm:pt-6 space-y-5">
-          <h2 className="inclusia-hero-title text-4xl sm:text-5xl lg:text-6xl font-bold text-ink-900 tracking-tight leading-tight">
+          <h2 className="inclusia-hero-title inclusia-brand-intro text-4xl sm:text-5xl lg:text-6xl font-bold text-ink-900 tracking-tight leading-tight">
             Every student deserves to learn <span className="text-indigo-600">without barriers.</span>
           </h2>
 
@@ -647,6 +646,7 @@ export const LandingPage: React.FC = () => {
         <p className="font-semibold text-ink-700">
           Inclusia — Inclusive Digital Education Platform for Indian Classrooms.
         </p>
+        <p className="inclusia-credit">Built with love by Navya &lt;3</p>
 
       </footer>
     </div>

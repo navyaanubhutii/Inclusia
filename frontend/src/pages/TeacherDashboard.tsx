@@ -1,8 +1,9 @@
 import React, { useEffect, useState, useCallback, useRef } from 'react';
-import { GraduationCap, LayoutDashboard, BookOpen, Upload, FileText, ClipboardList, ChartNoAxesCombined, Megaphone, Users, Inbox, Clock } from 'lucide-react';
+import { LayoutDashboard, BookOpen, Upload, FileText, ClipboardList, ChartNoAxesCombined, Megaphone, Users, Inbox, Clock } from 'lucide-react';
 import { AUTH_SESSION_EVENT, getSelectedClassroom, setSelectedClassroom, HttpError } from '@/services/apiConfig';
 import { SUBJECTS, SUBJECT_NAMES, subjectFor } from '@/data/curriculum';
 import { useWebSocket } from '@/hooks/useWebSocket';
+import { BrandMark } from '@/components/BrandMark';
 import {
   teacherApi,
   DashboardStats,
@@ -323,7 +324,7 @@ export const TeacherDashboard: React.FC = () => {
   if (!currentUser || (currentUser.role !== 'teacher' && currentUser.role !== 'admin')) {
     return (
       <div data-inclusia-mode="teacher" className="inclusia-teacher-login" style={{ maxWidth: 440, margin: '60px auto', padding: '32px 24px', background: '#ffffff', border: '1px solid #d9d9e4', borderRadius: 16 }}>
-        <div className="inclusia-teacher-icon"><GraduationCap size={24} aria-hidden="true" /></div>
+        <div style={{ marginBottom: 14 }}><BrandMark className="w-12 h-12" /></div>
         <h1 style={{ fontSize: 24, fontWeight: 700, marginBottom: 8, color: '#111827' }}>Teacher Portal Login</h1>
         <p style={{ color: '#6b7280', fontSize: 14, marginBottom: 20 }}>Sign in with your verified teacher credentials.</p>
         {authError && <div role="alert" style={{ background: '#fee2e2', border: '1px solid #f87171', borderRadius: 8, padding: 12, marginBottom: 16, color: '#991b1b', fontSize: 13 }}>{authError}</div>}
@@ -338,6 +339,7 @@ export const TeacherDashboard: React.FC = () => {
             {authLoading ? 'Authenticating…' : 'Sign In as Teacher'}
           </button>
         </form>
+        <p className="inclusia-credit" style={{ marginTop: 22, textAlign: 'center', fontSize: 13 }}>Built with love by Navya &lt;3</p>
       </div>
     );
   }
@@ -357,7 +359,7 @@ export const TeacherDashboard: React.FC = () => {
     <div data-inclusia-mode="teacher" className="inclusia-teacher" style={{ maxWidth: 1140, margin: '0 auto', padding: '28px 16px' }}>
       <div className="inclusia-teacher-header" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 8, flexWrap: 'wrap', gap: 12 }}>
         <div style={{display:'flex',gap:12,alignItems:'center',minWidth:0}}>
-          <div className="inclusia-teacher-icon"><GraduationCap size={26} aria-hidden="true" /></div>
+          <BrandMark className="w-12 h-12" />
           <div style={{minWidth:0}}>
           <h1 style={{ fontSize: 28, fontWeight: 700, margin: 0 }}>Teacher Dashboard</h1>
           <p style={{ color: '#666', margin: '4px 0 0 0', fontSize: 14 }}>
@@ -729,6 +731,7 @@ export const TeacherDashboard: React.FC = () => {
         </div>
       )}
       </>}
+      <footer className="inclusia-credit" style={{ marginTop: 24, textAlign: 'center', fontSize: 13 }}>Built with love by Navya &lt;3</footer>
     </div>
   );
 };
